@@ -1,0 +1,348 @@
+﻿import os
+import json
+import time
+import asyncio
+from collections import deque
+from datetime import date
+import sqlite3
+from contextlib import asynccontextmanager, contextmanager
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, HTTPException, Query, Depends, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, StringConstraints
+
+from .routing import router as routing_router
+from .auth import router as auth_router, initialize_auth, optional_id, required_id
+
+Category = Literal['city', 'hiking', 'road']
+Status = Literal['draft', 'published']
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+DATABASE = Path(os.getenv('TRIPBUILD_DB') or Path(__file__).parent.parent / 'tripbuild.sqlite3')
+
+
+class Waypoint(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    name: Name
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    note: str = Field(default='', max_length=1000)
+
+
+class RouteCreate(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    title: Name
+    description: str = Field(default='', max_length=4000)
+    category: Category
+    waypoints: list[Waypoint] = Field(min_length=1, max_length=100)
+    country: str = Field(default='', max_length=120)
+    region: str = Field(default='', max_length=120)
+    city: str = Field(default='', max_length=120)
+    budget_rub: float | None = Field(default=None, ge=0, le=1_000_000_000, allow_inf_nan=False)
+    tags: list[Name] = Field(default_factory=list, max_length=30)
+
+
+class RouteInput(RouteCreate):
+    status: Status = 'draft'
+
+
+class RoutePatch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    title: Name | None = None
+    description: str | None = None
+    category: Category | None = None
+    waypoints: list[Waypoint] | None = None
+    status: Status | None = None
+    country: str | None = Field(default=None, max_length=120)
+    region: str | None = Field(default=None, max_length=120)
+    city: str | None = Field(default=None, max_length=120)
+    budget_rub: float | None = Field(default=None, ge=0, le=1_000_000_000, allow_inf_nan=False)
+    tags: list[Name] | None = Field(default=None, max_length=30)
+
+
+class Route(RouteInput):
+    id: int
+    owner_id: int
+    author_name: str
+    source_route_id: int | None
+    rating: float | None = None
+    rating_count: int = 0
+    my_rating: int | None = None
+    popularity: int = 0
+    saved: bool = False
+    planned_date: date | None = None
+
+
+class SavedInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    saved: bool
+    planned_date: date | None = None
+
+
+class RatingInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    value: int = Field(ge=1, le=5, strict=True)
+
+
+@contextmanager
+def connection(path: Path):
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    db.execute('PRAGMA foreign_keys = ON')
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
+def insert_route(db, payload: RouteInput, owner_id: int, source_route_id=None):
+    cursor = db.execute('INSERT INTO routes(owner_id,title,description,category,status,source_route_id,country,region,city,budget_rub,tags) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+                        (owner_id, payload.title, payload.description, payload.category, payload.status, source_route_id, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False)))
+    route_id = cursor.lastrowid
+    write_points(db, route_id, payload.waypoints)
+    return route_id
+
+
+def write_points(db, route_id, points):
+    db.execute('DELETE FROM waypoints WHERE route_id=?', (route_id,))
+    db.executemany('INSERT INTO waypoints(route_id,position,name,latitude,longitude,note) VALUES(?,?,?,?,?,?)',
+                   [(route_id, i, p.name, p.latitude, p.longitude, p.note) for i, p in enumerate(points)])
+
+
+def read_route(db, route_id, user_id=None):
+    row = db.execute('SELECT routes.*, users.display_name AS author_name FROM routes JOIN users ON users.id=routes.owner_id WHERE routes.id=?', (route_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, 'Маршрут не найден')
+    points = db.execute('SELECT name,latitude,longitude,note FROM waypoints WHERE route_id=? ORDER BY position', (route_id,)).fetchall()
+    stats = db.execute('SELECT AVG(value) AS rating, COUNT(*) AS rating_count, MAX(CASE WHEN user_id=? THEN value END) AS my_rating FROM ratings WHERE route_id=?', (user_id, route_id)).fetchone()
+    saved = db.execute('SELECT planned_date FROM saved_routes WHERE route_id=? AND user_id=?', (route_id, user_id)).fetchone()
+    return Route.model_validate({**dict(row), **dict(stats), 'tags': json.loads(row['tags']), 'saved': saved is not None, 'planned_date': saved['planned_date'] if saved else None, 'waypoints': [dict(point) for point in points]})
+
+
+def accessible(route, user_id):
+    if route.status == 'draft' and route.owner_id != user_id:
+        raise HTTPException(404, 'Маршрут не найден')
+    return route
+
+
+def owned(db, route, user_id):
+    user = db.execute('SELECT role FROM users WHERE id=?', (user_id,)).fetchone()
+    if user and user['role'] == 'admin':
+        return route
+    accessible(route, user_id)
+    if route.owner_id != user_id:
+        raise HTTPException(403, 'Изменять можно только свои маршруты')
+    return route
+
+
+def initialize(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with connection(path) as db:
+        db.executescript('''
+        CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, display_name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS routes(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL REFERENCES users(id),
+            title TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL CHECK(category IN ('city','hiking','road')),
+            status TEXT NOT NULL CHECK(status IN ('draft','published')), source_route_id INTEGER REFERENCES routes(id) ON DELETE SET NULL);
+        CREATE TABLE IF NOT EXISTS waypoints(
+            id INTEGER PRIMARY KEY, route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+            position INTEGER NOT NULL, name TEXT NOT NULL,
+            latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90), longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+            note TEXT NOT NULL, UNIQUE(route_id,position));
+        CREATE INDEX IF NOT EXISTS routes_category ON routes(status,category);
+        CREATE INDEX IF NOT EXISTS routes_owner ON routes(owner_id);
+        CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS saved_routes(route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id), planned_date TEXT, PRIMARY KEY(route_id,user_id));
+        CREATE TABLE IF NOT EXISTS ratings(route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
+            user_id INTEGER NOT NULL REFERENCES users(id), value INTEGER NOT NULL CHECK(value BETWEEN 1 AND 5), PRIMARY KEY(route_id,user_id));
+        ''')
+        db.execute('BEGIN IMMEDIATE')
+        initialize_auth(db)
+        columns = {row['name'] for row in db.execute('PRAGMA table_info(routes)')}
+        for column, definition in {
+            'country': "TEXT NOT NULL DEFAULT ''", 'region': "TEXT NOT NULL DEFAULT ''", 'city': "TEXT NOT NULL DEFAULT ''",
+            'budget_rub': 'REAL', 'tags': "TEXT NOT NULL DEFAULT '[]'", 'popularity': 'INTEGER NOT NULL DEFAULT 0',
+        }.items():
+            if column not in columns:
+                db.execute(f'ALTER TABLE routes ADD COLUMN {column} {definition}')
+        db.execute('INSERT OR IGNORE INTO users(id,display_name) VALUES(1, ?), (2, ?)', ('Александр', 'Команда TripBuild'))
+        if db.execute("INSERT OR IGNORE INTO metadata VALUES('seed-v1')").rowcount:
+            seeds = [
+                ('Екатеринбург пешком', 'От городского пруда до современного искусства.', 'city', [('Плотинка',56.838,60.605),('Храм на Крови',56.844,60.609),('Ельцин Центр',56.846,60.590)]),
+                ('Таганай: тропа к вершинам', 'Пеший маршрут по Южному Уралу.', 'hiking', [('Центральная усадьба',55.189,59.731),('Двуглавая сопка',55.263,59.788),('Приют Белый ключ',55.275,59.805)]),
+                ('Большое уральское кольцо', 'Дорога через природные и исторические места Урала.', 'road', [('Екатеринбург',56.838,60.605),('Невьянск',57.491,60.218),('Нижний Тагил',57.910,59.981)]),
+            ]
+            for title, description, category, points in seeds:
+                insert_route(db, RouteInput(title=title, description=description, category=category, status='published', waypoints=[Waypoint(name=n, latitude=lat, longitude=lon) for n,lat,lon in points]), 2)
+        if db.execute("INSERT OR IGNORE INTO metadata VALUES('discovery-v1')").rowcount:
+            sample_metadata = [
+                ('Екатеринбург пешком', 'Свердловская область', 'Екатеринбург', 1500, ['culture', 'family', 'alcohol_free']),
+                ('Таганай: тропа к вершинам', 'Челябинская область', 'Златоуст', 2500, ['hiking', 'sports', 'alcohol_free']),
+                ('Большое уральское кольцо', 'Свердловская область', 'Екатеринбург', 6000, ['culture', 'family']),
+            ]
+            for title, region, city, budget, tags in sample_metadata:
+                db.execute('UPDATE routes SET country=?,region=?,city=?,budget_rub=?,tags=? WHERE title=? AND owner_id=2',
+                           ('Россия', region, city, budget, json.dumps(tags), title))
+        if db.execute("INSERT OR IGNORE INTO metadata VALUES('discovery-demo-v1')").rowcount:
+            demos = [
+                ('Пятница в центре (демо)', 'Екатеринбург, кафе и вечерние прогулки. Бюджет ориентировочный.', 'Россия', 'Свердловская область', 'Екатеринбург', 3500, ['gastronomy', 'alcohol', 'nightlife'], [('Площадь 1905 года',56.837,60.598), ('Улица Вайнера',56.832,60.596), ('Плотинка',56.838,60.605)]),
+                ('Семейный выходной в парке (демо)', 'Прогулка по городским достопримечательностям. Бюджет ориентировочный.', 'Россия', 'Свердловская область', 'Екатеринбург', 1200, ['family', 'sports', 'alcohol_free'], [('Парк Маяковского',56.810,60.643), ('Цирк',56.826,60.605)]),
+                ('Казань за один день (демо)', 'Исторический центр и прогулка у воды. Бюджет ориентировочный.', 'Россия', 'Татарстан', 'Казань', 2000, ['culture', 'family', 'gastronomy', 'alcohol_free'], [('Казанский кремль',55.799,49.106), ('Улица Баумана',55.789,49.120)]),
+                ('Вечер в Париже (демо)', 'Городская прогулка по известным объектам. Бюджет ориентировочный.', 'Франция', 'Иль-де-Франс', 'Париж', 6500, ['culture', 'gastronomy', 'nightlife'], [('Эйфелева башня',48.8584,2.2945), ('Трокадеро',48.862,2.288), ('Триумфальная арка',48.8738,2.2950)]),
+            ]
+            for title, description, country, region, city, budget, tags, points in demos:
+                insert_route(db, RouteInput(title=title, description=description, category='city', status='published', country=country, region=region, city=city, budget_rub=budget, tags=tags, waypoints=[Waypoint(name=n, latitude=lat, longitude=lon) for n,lat,lon in points]), 2)
+
+
+def create_app(path: Path = DATABASE):
+    public_domain = os.getenv('RAILWAY_PUBLIC_DOMAIN')
+    public_origin = os.getenv('TRIPBUILD_PUBLIC_ORIGIN') or (f'https://{public_domain}' if public_domain else None)
+    frontend_dir = os.getenv('TRIPBUILD_FRONTEND_DIR')
+    auth_requests = deque()
+    geo_requests = deque()
+    auth_slots = asyncio.Semaphore(2)
+    @asynccontextmanager
+    async def lifespan(app):
+        initialize(path)
+        yield
+
+    app = FastAPI(title='TripBuild API', lifespan=lifespan)
+    app.state.database = path
+    app.include_router(auth_router)
+    app.include_router(routing_router)
+
+    @app.middleware('http')
+    async def verify_origin(request: Request, call_next):
+        if request.method in ('POST', 'PUT', 'PATCH', 'DELETE'):
+            origin = request.headers.get('origin')
+            allowed = {public_origin.rstrip('/')} if public_origin else {'http://127.0.0.1:5173', 'http://localhost:5173', str(request.base_url).rstrip('/')}
+            if origin and origin not in allowed:
+                return JSONResponse({'detail': 'Origin not allowed'}, status_code=403)
+        if public_origin:
+            endpoint = request.url.path
+            auth_attempt = endpoint in ('/api/v1/auth/login', '/api/v1/auth/register') and request.method == 'POST'
+            geo_attempt = endpoint in ('/api/v1/routing', '/api/v1/places')
+            if auth_attempt or geo_attempt:
+                queue, limit = (auth_requests, 12) if auth_attempt else (geo_requests, 30)
+                now = time.monotonic()
+                while queue and now - queue[0] >= 60:
+                    queue.popleft()
+                if len(queue) >= limit:
+                    return JSONResponse({'detail': 'Слишком много запросов. Повторите через минуту.'}, status_code=429, headers={'Retry-After': '60'})
+                queue.append(now)
+                if auth_attempt:
+                    async with auth_slots:
+                        return await call_next(request)
+        return await call_next(request)
+
+    @app.get('/api/v1/health')
+    def health():
+        return {'status': 'ok'}
+
+    @app.get('/api/v1/routes', response_model=list[Route])
+    def list_routes(category: Category | None = None, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), user_id: int | None = Depends(optional_id)):
+        with connection(path) as db:
+            rows = db.execute('SELECT id FROM routes WHERE status=? AND (? IS NULL OR category=?) ORDER BY id DESC LIMIT ? OFFSET ?', ('published', category, category, limit, offset)).fetchall()
+            return [read_route(db, row['id'], user_id) for row in rows]
+
+    @app.get('/api/v1/me/routes', response_model=list[Route])
+    def my_routes(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            rows = db.execute('SELECT id FROM routes WHERE owner_id=? ORDER BY id DESC LIMIT ? OFFSET ?', (user_id, limit, offset)).fetchall()
+            return [read_route(db, row['id'], user_id) for row in rows]
+
+    @app.get('/api/v1/admin/routes', response_model=list[Route])
+    def admin_routes(limit: int = Query(100, ge=1, le=100), offset: int = Query(0, ge=0), user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            user = db.execute('SELECT role FROM users WHERE id=?', (user_id,)).fetchone()
+            if not user or user['role'] != 'admin':
+                raise HTTPException(403, 'Требуются права администратора')
+            rows = db.execute('SELECT id FROM routes ORDER BY id DESC LIMIT ? OFFSET ?', (limit, offset)).fetchall()
+            return [read_route(db, row['id'], user_id) for row in rows]
+
+    @app.get('/api/v1/me/saved', response_model=list[Route])
+    def saved_routes(user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            rows = db.execute('SELECT routes.id FROM saved_routes JOIN routes ON routes.id=saved_routes.route_id WHERE user_id=? AND (routes.status=? OR routes.owner_id=?) ORDER BY planned_date IS NULL, planned_date, routes.id DESC', (user_id, 'published', user_id)).fetchall()
+            return [read_route(db, row['id'], user_id) for row in rows]
+
+    @app.put('/api/v1/routes/{route_id}/saved', response_model=Route)
+    def save_route(route_id: int, payload: SavedInput, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            accessible(read_route(db, route_id, user_id), user_id)
+            if payload.saved:
+                db.execute('INSERT INTO saved_routes(route_id,user_id,planned_date) VALUES(?,?,?) ON CONFLICT(route_id,user_id) DO UPDATE SET planned_date=excluded.planned_date', (route_id, user_id, payload.planned_date.isoformat() if payload.planned_date else None))
+            else:
+                db.execute('DELETE FROM saved_routes WHERE route_id=? AND user_id=?', (route_id, user_id))
+            return read_route(db, route_id, user_id)
+
+    @app.post('/api/v1/routes/{route_id}/rating', response_model=Route)
+    def rate_route(route_id: int, payload: RatingInput, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            route = accessible(read_route(db, route_id, user_id), user_id)
+            if route.status != 'published':
+                raise HTTPException(422, 'Оценивать можно опубликованные маршруты')
+            db.execute('INSERT INTO ratings(route_id,user_id,value) VALUES(?,?,?) ON CONFLICT(route_id,user_id) DO UPDATE SET value=excluded.value', (route_id, user_id, payload.value))
+            return read_route(db, route_id, user_id)
+
+    @app.post('/api/v1/routes/{route_id}/view', response_model=Route)
+    def view_route(route_id: int, user_id: int | None = Depends(optional_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            accessible(read_route(db, route_id, user_id), user_id)
+            db.execute('UPDATE routes SET popularity=popularity+1 WHERE id=?', (route_id,))
+            return read_route(db, route_id, user_id)
+
+    @app.get('/api/v1/routes/{route_id}', response_model=Route)
+    def get_route(route_id: int, user_id: int | None = Depends(optional_id)):
+        with connection(path) as db:
+            return accessible(read_route(db, route_id, user_id), user_id)
+
+    @app.post('/api/v1/routes', response_model=Route, status_code=201)
+    def create_route(payload: RouteCreate, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            return read_route(db, insert_route(db, RouteInput.model_validate(payload.model_dump()), user_id), user_id)
+
+    @app.patch('/api/v1/routes/{route_id}', response_model=Route)
+    def update_route(route_id: int, patch: RoutePatch, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            existing = owned(db, read_route(db, route_id, user_id), user_id)
+            try:
+                payload = RouteInput.model_validate({**existing.model_dump(include=set(RouteInput.model_fields)), **patch.model_dump(exclude_unset=True)})
+            except ValidationError:
+                raise HTTPException(422, 'Некорректные данные маршрута')
+            db.execute('UPDATE routes SET title=?,description=?,category=?,status=?,country=?,region=?,city=?,budget_rub=?,tags=? WHERE id=?', (payload.title, payload.description, payload.category, payload.status, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), route_id))
+            if 'waypoints' in patch.model_fields_set:
+                write_points(db, route_id, payload.waypoints)
+            return read_route(db, route_id, user_id)
+
+    @app.post('/api/v1/routes/{route_id}/copy', response_model=Route, status_code=201)
+    def copy_route(route_id: int, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            original = accessible(read_route(db, route_id, user_id), user_id)
+            payload = RouteInput.model_validate({**original.model_dump(include=set(RouteInput.model_fields)), 'title': f'{original.title[:111]} (копия)', 'status': 'draft'})
+            return read_route(db, insert_route(db, payload, user_id, route_id), user_id)
+
+    @app.delete('/api/v1/routes/{route_id}', status_code=204)
+    def delete_route(route_id: int, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            owned(db, read_route(db, route_id, user_id), user_id)
+            db.execute('DELETE FROM routes WHERE id=?', (route_id,))
+
+    if frontend_dir:
+        app.mount('/', StaticFiles(directory=frontend_dir, html=True), name='frontend')
+    return app
+
+
+app = create_app()
+
+
