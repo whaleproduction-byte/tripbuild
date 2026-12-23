@@ -1,4 +1,4 @@
-﻿import os
+import os
 import json
 import time
 import asyncio
@@ -10,11 +10,14 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Depends, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, StringConstraints
 
 from .routing import router as routing_router
+from .tour_chat import router as tour_chat_router
+from .manager import router as manager_router
+from .tour_thread import router as tour_thread_router, initialize as initialize_tour_threads, poll as poll_tour_threads, settings as tour_thread_settings
 from .auth import router as auth_router, initialize_auth, optional_id, required_id
 
 Category = Literal['city', 'hiking', 'road']
@@ -208,12 +211,23 @@ def create_app(path: Path = DATABASE):
     @asynccontextmanager
     async def lifespan(app):
         initialize(path)
-        yield
+        initialize_tour_threads(path)
+        task = asyncio.create_task(poll_tour_threads(path)) if tour_thread_settings() else None
+        try:
+            yield
+        finally:
+            if task:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
 
     app = FastAPI(title='TripBuild API', lifespan=lifespan)
     app.state.database = path
     app.include_router(auth_router)
     app.include_router(routing_router)
+    app.state.tour_requests = deque()
+    app.include_router(tour_chat_router)
+    app.include_router(tour_thread_router)
+    app.include_router(manager_router)
 
     @app.middleware('http')
     async def verify_origin(request: Request, call_next):
@@ -339,6 +353,10 @@ def create_app(path: Path = DATABASE):
             db.execute('DELETE FROM routes WHERE id=?', (route_id,))
 
     if frontend_dir:
+        @app.get('/manager', include_in_schema=False)
+        @app.get('/manager/', include_in_schema=False)
+        def manager_frontend():
+            return FileResponse(Path(frontend_dir) / 'index.html')
         app.mount('/', StaticFiles(directory=frontend_dir, html=True), name='frontend')
     return app
 

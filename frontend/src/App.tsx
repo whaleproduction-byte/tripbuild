@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect, type FormEvent } from 'react';
 import Map from './Map';
+import TourChat from './TourChat';
 import { AuthDialog, Profile, Icon } from './Account';
 import PlaceSearch from './PlaceSearch';
 import { tags, rates, budgetLabel, distanceBetween, searchable, recommendation, loadPreferences, remember, type Currency } from './discovery';
@@ -292,9 +293,11 @@ export default function App() {
       <footer>TripBuild · Локальный демонстрационный проект <span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></span></footer>
     </>}</main>
     <nav className="bottom-nav" aria-label="Мобильная навигация"><button className={!editor && tab === 'catalog' ? 'active' : ''} onClick={() => navigate('catalog')}><Icon name="home"/>Искать</button><button className={!editor && tab === 'saved' ? 'active' : ''} onClick={() => navigate('saved')}><Icon name="bookmark"/>Сохранённые</button><button className={editor ? 'active' : ''} onClick={() => startEdit()}><Icon name="plus"/>Создать</button><button className={!editor && tab === 'mine' ? 'active' : ''} onClick={() => navigate('mine')}><Icon name="users"/>{user?.role === 'admin' ? 'Управление' : 'Мои'}</button></nav>
+    <TourChat />
     {authOpen && <AuthDialog onClose={() => setAuthOpen(false)} onSuccess={account => { setUser(account); setAuthOpen(false); setProfileOpen(true); void refresh(account).catch(reason => setError((reason as Error).message)); }} />}
   </>;
 }
+
 
 
 
