@@ -1,12 +1,14 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import Map from './Map';
 import GlassSelect from './GlassSelect';
+import { RouteComments, OrganizationTariffs, ModerationPanel, moderationLabels } from './Community';
+import { preparePhoto } from './photos';
 import { currentSeason, seasonLogo, SeasonalIntro } from './SeasonalIntro';
 import TourChat from './TourChat';
 import { AuthDialog, Profile, Icon } from './Account';
 import PlaceSearch from './PlaceSearch';
 import { tags, rates, budgetLabel, distanceBetween, searchable, recommendation, loadPreferences, remember, type Currency } from './discovery';
-import { request, type Category, type Route, type RouteInput, type Waypoint, type User, type Transport } from './api';
+import { request, listAllRoutes, type Category, type Route, type RouteInput, type Waypoint, type User, type Transport } from './api';
 
 const categories: Record<Category, string> = { city: 'Город', hiking: 'Поход', road: 'Автопутешествие' };
 const emptyRoute = (): RouteInput => ({ title: '', description: '', category: 'city', waypoints: [], country: '', region: '', city: '', budget_rub: null, tags: [], photo: null, duration_hours: null, return_hours: null, transport: null });
@@ -91,7 +93,7 @@ export default function App() {
   const maxHours = duration === "custom" ? Number(days) * 24 : Number(duration);
   const routes = filterRoutes.filter(route =>
     (tab !== 'catalog' || matchesTheme(route, theme)) &&
-    (collectionFilter === 'all' || (collectionFilter === 'planned' && !!route.planned_date) || (collectionFilter === 'favorite' && !route.planned_date) || route.status === collectionFilter) &&
+    (collectionFilter === 'all' || (collectionFilter === 'planned' && !!route.planned_date) || (collectionFilter === 'favorite' && !route.planned_date) || route.moderation_status === collectionFilter) &&
     (category === 'all' || route.category === category) && searchable(route).includes(search.trim().toLowerCase()) &&
     (!country || route.country === country) && (!region || route.region === region) && (!city || route.city === city) &&
     (!budget || (route.budget_rub !== null && route.budget_rub <= Number(budget) * rates[currency])) &&
@@ -109,7 +111,7 @@ export default function App() {
   const points = editor?.data.waypoints ?? selected?.waypoints ?? [];
 
   async function refresh(account = user) {
-    const [published, personal, saved] = await Promise.all([request<Route[]>('/routes?limit=100'), account ? request<Route[]>(account.role === 'admin' ? '/admin/routes?limit=100' : '/me/routes?limit=100') : Promise.resolve([]), account ? request<Route[]>('/me/saved') : Promise.resolve([])]);
+    const [published, personal, saved] = await Promise.all([listAllRoutes('/routes'), account ? listAllRoutes(account.role === 'admin' ? '/admin/routes' : '/me/routes') : Promise.resolve([]), account ? request<Route[]>('/me/saved') : Promise.resolve([])]);
     setCatalog(published);
     setMine(personal);
     setSavedRoutes(saved);
@@ -156,21 +158,7 @@ export default function App() {
   async function uploadPhoto(file: File) {
     setError(''); setPhotoBusy(true);
     try {
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) throw new Error('Выберите JPEG, PNG или WebP до 20 МБ.');
-      const bitmap = await createImageBitmap(file);
-      try {
-        const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const context = canvas.getContext('2d');
-        if (!context) throw new Error('Не удалось обработать фото.');
-        context.fillStyle = '#ffffff'; context.fillRect(0, 0, canvas.width, canvas.height);
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const photo = canvas.toDataURL('image/jpeg', 0.78);
-        if (photo.length > 700000) throw new Error('Фото слишком большое. Выберите другое изображение.');
-        changeData({ photo });
-      } finally { bitmap.close(); }
+      changeData({ photo: await preparePhoto(file) });
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось загрузить фото.'); }
     finally { setPhotoBusy(false); }
   }
@@ -187,7 +175,7 @@ export default function App() {
     try {
       const saved = id ? await request<Route>('/routes/' + id, 'PATCH', { ...data, status }) : await request<Route>('/routes', 'POST', data);
       setTab('mine'); resetFilters(); setCollectionFilter('all'); setSelectedId(saved.id); setEditor(null); setMobileDetails(true);
-      setNotice('Маршрут сохранён.'); await refresh();
+      setNotice(saved.moderation_status === 'pending' ? 'Изменения отправлены на проверку.' : 'Маршрут сохранён.'); await refresh();
     } catch (reason) { setError((reason as Error).message); }
     finally { setBusy(false); }
   }
@@ -198,7 +186,7 @@ export default function App() {
     try {
       const saved = type === 'copy' ? await request<Route>('/routes/' + route.id + '/copy', 'POST') : await request<Route>('/routes/' + route.id, 'PATCH', { status: 'published' });
       setTab('mine'); resetFilters(); setCollectionFilter('all'); setSelectedId(saved.id); setMobileDetails(true);
-      setNotice(type === 'copy' ? 'Копия сохранена в ваших маршрутах.' : 'Маршрут опубликован в каталоге.');
+      setNotice(type === 'copy' ? 'Копия сохранена в ваших маршрутах.' : 'Маршрут отправлен на проверку администратора.');
       await refresh();
       if (type === 'copy') startEdit(saved);
     } catch (reason) { setError((reason as Error).message); }
@@ -263,8 +251,10 @@ export default function App() {
     { value: 'favorite', title: 'Избранное', count: savedRoutes.filter(route => !route.planned_date).length },
   ] : [
     { value: 'all', title: 'Все', count: mine.length },
-    { value: 'published', title: 'Опубликованные', count: mine.filter(route => route.status === 'published').length },
-    { value: 'draft', title: 'Черновики', count: mine.filter(route => route.status === 'draft').length },
+    { value: 'approved', title: 'Опубликованные', count: mine.filter(route => route.moderation_status === 'approved').length },
+    { value: 'pending', title: 'На проверке', count: mine.filter(route => route.moderation_status === 'pending').length },
+    { value: 'rejected', title: 'На доработке', count: mine.filter(route => route.moderation_status === 'rejected').length },
+    { value: 'draft', title: 'Черновики', count: mine.filter(route => route.moderation_status === 'draft').length },
   ];
   function backToList() { setMobileDetails(false); setMobileMap(false); setNotice(''); }
   return <>
@@ -282,7 +272,7 @@ export default function App() {
     <main>{profileOpen && user ? <Profile key={user.id} user={user} mine={mine} saved={savedRoutes} onUpdate={account => { setUser(account); void refresh(account).catch(reason => setError((reason as Error).message)); }} onNavigate={navigate} onLogout={async () => { await request('/auth/logout', 'POST'); setUser(null); setProfileOpen(false); setNotificationsOpen(false); navigate('catalog'); await refresh(null); }} /> : <>
       {!isDetail && !isCatalog && <div className="masthead"><div><h1>{editor ? editor.id ? 'Редактировать маршрут' : 'Новый маршрут' : tab === 'saved' ? 'Сохранённые маршруты' : user?.role === 'admin' ? 'Управление маршрутами' : 'Мои маршруты'}</h1><p>{editor ? 'Добавьте места и соберите свой маршрут.' : tab === 'saved' ? 'Избранные и запланированные путешествия.' : 'Управляйте опубликованными маршрутами и черновиками.'}</p></div>{isCollection && tab === 'mine' && <button className="primary" onClick={() => startEdit()}>＋ Новый маршрут</button>}</div>}
       {isCatalog && <div className="explore-heading"><h1>Исследуйте мир</h1><p>Готовые маршруты от путешественников</p></div>}{isCatalog && <div className="catalog-toolbar"><div className="catalog-location"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 10-8 10S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><GlassSelect compact label="Город в каталоге" value={city} options={[{ value: "", label: "Все города" }, ...[...new Set(catalog.map(route => route.city).filter(Boolean))].sort().map(value => ({ value, label: value }))]} onChange={value => { setCity(value); setRegion(""); setCountry(""); }} /></div><label className="search-label"><span>⌕</span><input aria-label="Поиск маршрутов" placeholder="Найти город или маршрут" value={search} onChange={event => setSearch(event.target.value)} onBlur={() => setPreferences(remember(undefined, search))} onKeyDown={event => { if (event.key === 'Enter') setPreferences(remember(undefined, search)); }} /></label></div>}
-      {isCollection && <div className="collection-tabs chips">{options.map(option => <button key={option.value} className={collectionFilter === option.value ? 'active' : ''} onClick={() => setCollectionFilter(option.value)}>{option.title} ({option.count})</button>)}</div>}
+      {isCollection && tab === "mine" && user?.role !== "admin" && <p className="hint quota-info">Использовано {mine.length} из {user?.route_limit ?? 5} маршрутов. В лимит входят черновики и копии.</p>}{isCollection && tab === "mine" && user?.role === "admin" && <OrganizationTariffs/>}{isCollection && <div className="collection-tabs chips">{options.map(option => <button key={option.value} className={collectionFilter === option.value ? 'active' : ''} onClick={() => setCollectionFilter(option.value)}>{option.title} ({option.count})</button>)}</div>}
       {editor && <div className="mobile-switch"><button onClick={() => setMobileMap(false)} className={!mobileMap ? 'active' : ''}>{editor ? 'Конструктор' : 'Лента'}</button><button onClick={() => setMobileMap(true)} className={mobileMap ? 'active' : ''}>Карта</button></div>}
       <div className={`workspace discovery-workspace ${editor ? 'editor-view' : isDetail ? 'detail-view' : isCollection ? 'collection-view' : 'catalog-view'} ${mobileMap ? 'show-map' : ''} ${isDetail ? 'show-detail' : ''}`}>
         <aside className="sidebar">
@@ -326,7 +316,7 @@ export default function App() {
             </div>
             {loading ? <p className="empty" role="status">Загружаем маршруты…</p> : routes.length === 0 && !showDiscoverSections ? <div className="empty collection-empty">{theme === "hot" ? <p>Партнёрские акции пока недоступны.</p> : isCollection && filterRoutes.length === 0 ? <><p>{tab === "saved" ? "Здесь появятся маршруты, которые вы сохраните." : "Здесь появятся созданные вами маршруты."}</p><button className="secondary" onClick={() => tab === "saved" ? navigate("catalog") : startEdit()}>{tab === "saved" ? "Исследовать маршруты" : "Создать маршрут"}</button></> : <><p>Нет маршрутов по выбранным условиям.</p><button className="secondary" onClick={() => { resetFilters(); setCollectionFilter("all"); }}>Сбросить фильтры</button></>}</div> :
               <div className={showDiscoverSections ? 'discovery-sections' : 'route-results'}>{sections.map(section => <section key={section.id} className={showDiscoverSections ? 'discovery-section' : ''}>{showDiscoverSections && <div className="section-heading"><h2>{section.title}</h2><div className="section-actions">{section.id !== 'recommended' && <button className="text-button" onClick={() => {setTheme(section.id as Theme); window.scrollTo({top:0, behavior:'auto'});}}>Смотреть все ↗</button>}</div></div>}{!section.items.length ? <p className="section-empty">{section.id === 'hot' ? 'Здесь появятся маршруты с действующими предложениями партнёров.' : 'В этой подборке пока нет маршрутов.'}</p> : <div className={`route-list discovery-list ${isCollection ? 'collection-grid' : ''}`}>{section.items.map(route => <article key={route.id} className={'discovery-card ' + (isCatalog && mobileMap && selected?.id === route.id ? 'selected' : '')}>
-                <div className="card-media"><RoutePhoto route={route} />{isCollection && tab === 'saved' && <span className="card-badge">{route.planned_date ? `Запланировано: ${route.planned_date}` : 'Избранное'}</span>}{isCollection && tab === 'mine' && <span className={`card-badge ${route.status}`}>{route.status === 'published' ? 'Опубликовано' : 'Черновик'}</span>}</div>
+                <div className="card-media"><RoutePhoto route={route} />{isCollection && tab === 'saved' && <span className="card-badge">{route.planned_date ? `Запланировано: ${route.planned_date}` : 'Избранное'}</span>}{isCollection && tab === 'mine' && <span className={`card-badge ${route.moderation_status}`}>{moderationLabels[route.moderation_status]}</span>}</div>
                 <div className="card-copy"><button className="card-open" onClick={() => chooseRoute(route)}>
                   <strong>{route.title}</strong><span className="route-category">{(isCatalog ? [route.city, route.country] : [route.city, route.region, route.country]).filter(Boolean).join(' · ') || categories[route.category]}</span>{!isCatalog && <span className="card-description">{route.description}</span>}
                   {!isCatalog && <span className="route-author">{route.author_name}</span>}<span className="route-meta">{plural(route.waypoints.length, ["точка", "точки", "точек"])} · ≈ {distance(route.waypoints)} км</span>
@@ -336,7 +326,7 @@ export default function App() {
                 <div className="card-bottom"><span className="card-rating">{route.rating == null ? 'Без оценок' : '★ ' + route.rating.toFixed(1)} {!isCatalog && <small>({route.rating_count ?? 0}) · {plural(route.popularity ?? 0, ["просмотр", "просмотра", "просмотров"])}</small>}</span><strong>{budgetLabel(route.budget_rub, currency)}</strong></div>
                 <div className="card-actions">{tab === 'mine' ? <><button className="secondary" onClick={() => startEdit(route)}>{route.status === 'draft' ? 'Продолжить' : 'Редактировать'}</button><button className="secondary" disabled={busy} onClick={() => void removeRoute(route)}>Удалить</button></> : route.status === 'published' && <button className={'save-icon ' + (route.saved ? 'is-saved' : '')} disabled={busy} aria-label={route.saved ? 'Удалить из сохранённых' : 'Сохранить маршрут'} onClick={() => void saveFavorite(route, !route.saved)}>{route.saved ? '♥' : '♡'}</button>}<button className="primary card-open-action" onClick={() => chooseRoute(route)}>Открыть маршрут <span aria-hidden="true">↗</span></button></div></div>
               </article>)}</div>}</section>)}</div>}</>}
-            {isDetail && selected && <article className="detail"><button className="text-button back-to-list" onClick={backToList}>← К маршрутам</button><div className="eyebrow">{categories[selected.category]} · {selected.author_name}</div><h2>{selected.title}</h2><p>{selected.description || 'Описание отсутствует.'}</p><div className="stats"><div><strong>{selected.waypoints.length}</strong><span>Точек</span></div><div><strong>{distance(selected.waypoints)} км</strong><span>Ориентировочно</span></div><div><strong>{budgetLabel(selected.budget_rub, currency)}</strong><span>Бюджет</span></div></div>
+            {isDetail && selected && <article className="detail"><button className="text-button back-to-list" onClick={backToList}>← К маршрутам</button><div className="eyebrow">{categories[selected.category]} · {selected.author_name}</div><h2>{selected.title}</h2>{(selected.owner_id === user?.id || user?.role === "admin") && <div className="review-state"><strong>{moderationLabels[selected.moderation_status]}</strong>{selected.moderation_note && <p>{selected.moderation_note}</p>}</div>}<p>{selected.description || 'Описание отсутствует.'}</p><div className="stats"><div><strong>{selected.waypoints.length}</strong><span>Точек</span></div><div><strong>{distance(selected.waypoints)} км</strong><span>Ориентировочно</span></div><div><strong>{budgetLabel(selected.budget_rub, currency)}</strong><span>Бюджет</span></div></div>
               <button className="primary wide route-build-action" disabled={selected.waypoints.length < 2 || selected.waypoints.length > 10} onClick={() => { setBuildSignal(value => value + 1); document.querySelector('.map-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }}>Построить маршрут</button>
               {selected.status === 'published' && <div className="detail-social">
                 <button className="secondary" disabled={busy} onClick={() => void saveFavorite(selected, !selected.saved)}>{selected.saved ? '♥ Сохранён' : '♡ Сохранить'}</button>
@@ -345,8 +335,8 @@ export default function App() {
                 <div className="rating-control"><span>{selected.my_rating ? `Ваша оценка: ${selected.my_rating} из 5` : 'Оценить маршрут'}</span><div className="rating-stars" role="group" aria-label="Ваша оценка маршрута">{[1, 2, 3, 4, 5].map(value => <button key={value} disabled={busy} aria-label={value + ' из 5'} aria-pressed={selected.my_rating === value} onClick={() => void rate(selected, value)}>{value <= (selected.my_rating ?? 0) ? '★' : '☆'}</button>)}</div></div>
               </div>}
               <div className="travel-details">{selected.transport && <p>Транспорт: {transports[selected.transport]}</p>}{selected.duration_hours != null && <p>Длительность: {formatDuration(selected.duration_hours)}{selected.return_hours != null && selected.return_hours > 0 && " · с возвращением " + formatDuration(selected.duration_hours + selected.return_hours)}</p>}</div><h3>Остановки</h3><ol className="waypoints">{selected.waypoints.map((point, index) => <li key={index}><span className="waypoint-number">{index + 1}</span><div><strong>{point.name}</strong>{point.note && <p>{point.note}</p>}<small>{point.latitude.toFixed(4)}° · {point.longitude.toFixed(4)}°</small></div></li>)}</ol>
-              <div className="detail-actions">{selected.owner_id === user?.id || user?.role === 'admin' ? <><button className="secondary" disabled={busy} onClick={() => startEdit(selected)}>Редактировать</button><button className="secondary" disabled={busy} onClick={() => void removeRoute(selected)}>Удалить</button>{selected.status === 'draft' && <button className="primary" disabled={busy} onClick={() => void action(selected, 'publish')}>Опубликовать</button>}</> : <button className="primary wide" disabled={busy} onClick={() => void action(selected, 'copy')}>＋ Скопировать маршрут</button>}</div>
-            </article>}
+              <div className="detail-actions">{selected.owner_id === user?.id || user?.role === 'admin' ? <><button className="secondary" disabled={busy} onClick={() => startEdit(selected)}>Редактировать</button><button className="secondary" disabled={busy} onClick={() => void removeRoute(selected)}>Удалить</button>{selected.status === 'draft' && selected.moderation_status !== 'pending' && <button className="primary" disabled={busy} onClick={() => void action(selected, 'publish')}>Отправить на проверку</button>}</> : <button className="primary wide" disabled={busy} onClick={() => void action(selected, 'copy')}>＋ Скопировать маршрут</button>}</div>
+            {user?.role === "admin" && selected.moderation_status === "pending" && <ModerationPanel key={selected.id + ":" + selected.revision} route={selected} onDone={refresh}/>}<RouteComments key={selected.id} route={selected} user={user} onSignIn={() => setAuthOpen(true)}/></article>}
           </>}
         </aside>
         {!isCollection && !isCatalog && <Map key={editor ? `editor-${editor.id ?? 'new'}` : `route-${selected?.id ?? 'none'}`} points={points} defaultMode={(editor?.data.category ?? selected?.category) === 'road' ? 'car' : 'pedestrian'} onAdd={editor ? addPoint : undefined} buildSignal={buildSignal} />}

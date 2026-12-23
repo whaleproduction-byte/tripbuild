@@ -945,3 +945,29 @@ button:link, button:visited { color: inherit; }
 .travel-fields .return-checkbox input { width: 18px; height: 18px; min-height: 0; flex: none; accent-color: #9eb4a3; }
 .travel-details:empty { display: none; }
 .travel-details p { margin: 8px 0; color: #d3ded7; }
+.community-panel { display: grid; gap: 12px; padding: 16px; margin: 18px 0; border: 1px solid var(--glass-line); border-radius: 18px; background: var(--glass-surface); min-width: 0; }
+.community-panel h3 { margin: 0; }
+.community-panel label, .community-panel form { display: grid; gap: 8px; min-width: 0; }
+.community-panel textarea, .community-panel input { width: 100%; min-width: 0; background: #ffffff0b; border: 1px solid var(--glass-line); border-radius: 12px; padding: 11px; color: var(--text-primary); }
+.community-panel input[type=file]::file-selector-button { background: #ffffff10; color: #f5f3ec; border: 1px solid var(--glass-line); border-radius: 8px; padding: 8px; margin-right: 8px; cursor: pointer; }
+.community-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.community-actions button { flex: 1 1 160px; }
+.review-state { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--glass-line); background: #ffffff0b; color: #e4ede7; }
+.review-state p { margin: 6px 0 0; overflow-wrap: anywhere; }
+.card-badge.pending { color: #ffdaab; }
+.card-badge.rejected { color: #ffb9ab; }
+.card-badge.approved { color: #d7ed9f; }
+.quota-info { margin: 0 0 16px; }
+.route-comment { border-top: 1px solid var(--glass-line); padding-top: 12px; min-width: 0; }
+.route-comment header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.route-comment header small { color: #b6c6bb; }
+.route-comment p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment-photos { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,90px),1fr)); gap: 8px; }
+.comment-photos:empty { display: none; }
+.comment-photos img { width: 100%; aspect-ratio: 1.4; object-fit: cover; border-radius: 10px; }
+.comment-photos > div { display: grid; gap: 5px; }
+.tariff-panel { max-width: 800px; }
+.tariff-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(140px,200px); align-items: center; gap: 12px; }
+.tariff-row small { display: block; color: #b5c6ba; overflow-wrap: anywhere; }
+.auth-dialog { max-height: calc(100dvh - 24px); overflow-y: auto; }
+@media (max-width: 650px) { .tariff-row { grid-template-columns: 1fr; } .community-panel { padding: 12px; } }

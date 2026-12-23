@@ -26,6 +26,8 @@ class Login(BaseModel):
 
 class Registration(Login):
     name: Name
+    account_type: Literal['individual', 'organization'] = 'individual'
+    organization_name: Name | None = None
     password: str = Field(min_length=8, max_length=256)
 
 
@@ -39,6 +41,9 @@ class User(BaseModel):
     name: str
     email: str
     role: Literal['user', 'admin'] = 'user'
+    account_type: Literal['individual', 'organization'] = 'individual'
+    organization_name: str | None = None
+    route_limit: int | None = 5
 
 
 @contextmanager
@@ -60,6 +65,9 @@ def initialize_auth(db):
             db.execute(f'ALTER TABLE users ADD COLUMN {name} TEXT')
     if 'role' not in columns:
         db.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user','admin'))")
+    for name, definition in {'account_type': "TEXT NOT NULL DEFAULT 'individual'", 'organization_name': 'TEXT', 'organization_limit': 'INTEGER NOT NULL DEFAULT 25'}.items():
+        if name not in columns:
+            db.execute(f'ALTER TABLE users ADD COLUMN {name} {definition}')
     db.execute('CREATE UNIQUE INDEX IF NOT EXISTS unique_user_email ON users(email)')
     db.execute('CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL)')
     db.execute('CREATE INDEX IF NOT EXISTS sessions_expiration ON sessions(expires_at)')
@@ -89,13 +97,20 @@ def token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def public_user(row):
+    data = dict(row)
+    data['name'] = data.pop('display_name')
+    data['route_limit'] = None if data['role'] == 'admin' else (data['organization_limit'] if data['account_type'] == 'organization' else 5)
+    return User.model_validate(data)
+
+
 def current_user(request: Request):
     token = request.cookies.get(COOKIE)
     if not token:
         return None
     with auth_db(request) as db:
-        row = db.execute('SELECT users.id, display_name AS name, email, role FROM sessions JOIN users ON sessions.user_id=users.id WHERE token_hash=? AND expires_at>?', (token_hash(token), int(time.time()))).fetchone()
-        return User.model_validate(dict(row)) if row else None
+        row = db.execute('SELECT users.id, display_name, email, role, account_type, organization_name, organization_limit FROM sessions JOIN users ON sessions.user_id=users.id WHERE token_hash=? AND expires_at>?', (token_hash(token), int(time.time()))).fetchone()
+        return public_user(row) if row else None
 
 
 def optional_id(user: User | None = Depends(current_user)):
@@ -126,26 +141,30 @@ def secure_cookie(request: Request) -> bool:
 @router.post('/register', response_model=User, status_code=201)
 def register(payload: Registration, request: Request, response: Response):
     email = normalized_email(payload.email)
+    if payload.account_type == 'organization' and not payload.organization_name:
+        raise HTTPException(422, 'Укажите название организации')
+    if payload.account_type == 'individual' and payload.organization_name:
+        raise HTTPException(422, 'Название организации доступно только юридическим лицам')
     encoded = password_hash(payload.password)
     with auth_db(request) as db:
         try:
-            cursor = db.execute('INSERT INTO users(display_name,email,password_hash) VALUES(?,?,?)', (payload.name,email,encoded))
+            cursor = db.execute('INSERT INTO users(display_name,email,password_hash,account_type,organization_name) VALUES(?,?,?,?,?)', (payload.name,email,encoded,payload.account_type,payload.organization_name))
         except sqlite3.IntegrityError:
             raise HTTPException(409, 'Email already registered') from None
         user_id = cursor.lastrowid
         start_session(db, request, response, user_id)
-        return User(id=user_id,name=payload.name,email=email)
+        return public_user(db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone())
 
 
 @router.post('/login', response_model=User)
 def login(payload: Login, request: Request, response: Response):
     email = 'admin' if payload.email.casefold() == 'admin' else normalized_email(payload.email)
     with auth_db(request) as db:
-        row = db.execute('SELECT id,display_name,email,password_hash,role FROM users WHERE email=?', (email,)).fetchone()
+        row = db.execute('SELECT * FROM users WHERE email=?', (email,)).fetchone()
         if not verify_password(payload.password,row['password_hash'] if row else None):
             raise HTTPException(401, 'Incorrect email or password')
         start_session(db, request, response, row['id'])
-        return User(id=row['id'], name=row['display_name'], email=row['email'], role=row['role'])
+        return public_user(row)
 
 
 @router.post('/logout')
@@ -167,6 +186,6 @@ def me(user: User | None = Depends(current_user)):
 def update_me(payload: Profile, request: Request, user_id: int = Depends(required_id)):
     with auth_db(request) as db:
         db.execute('UPDATE users SET display_name=? WHERE id=?', (payload.name,user_id))
-        row = db.execute('SELECT id,display_name AS name,email,role FROM users WHERE id=?', (user_id,)).fetchone()
-        return User.model_validate(dict(row))
+        row = db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
+        return public_user(row)
 
