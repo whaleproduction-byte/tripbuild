@@ -95,3 +95,26 @@ def test_moderation_and_comments(tmp_path):
         sign_in(client, 'admin')
         assert client.delete(target + f'/comments/{comment["id"]}').status_code == 204
         assert client.get(target + '/comments').json() == []
+
+
+def test_multiple_transports_and_legacy_migration(tmp_path):
+    path = tmp_path / 'transports.sqlite3'
+    app = create_app(path)
+    with TestClient(app) as client:
+        register(client, 'transport@example.com')
+        old = client.post('/api/v1/routes', json={**ROUTE, 'transport':'car'}).json()
+        assert old['transports'] == ['car']
+        route = client.post('/api/v1/routes', json={**ROUTE, 'transports':['car','walking']}).json()
+        assert route['transports'] == ['car','walking']
+        target = f'/api/v1/routes/{route["id"]}'
+        updated = client.patch(target, json={'transports':['rail','walking']}).json()
+        assert updated['transports'] == ['rail','walking']
+        assert client.post(target + '/copy').json()['transports'] == ['rail','walking']
+        assert client.patch(target, json={'transports':['invalid']}).status_code == 422
+        cleared = client.patch(target, json={'transports':[]}).json()
+        assert cleared['transports'] == [] and cleared['transport'] is None
+    with sqlite3.connect(path) as db:
+        db.execute('ALTER TABLE routes DROP COLUMN transports')
+    with TestClient(app) as client:
+        sign_in(client, 'transport@example.com')
+        assert client.get(f'/api/v1/routes/{old["id"]}').json()['transports'] == ['car']

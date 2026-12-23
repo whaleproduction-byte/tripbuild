@@ -45,3 +45,20 @@ def test_search(tmp_path, monkeypatch):
         assert response.status_code == 200
         assert response.json() == [{'id':'N:123','name':'Museum','address':'Example','latitude':56.8,'longitude':60.5}]
         assert client.get('/api/v1/places', params={'q': 'a'}).status_code == 422
+
+
+def test_location_suggestions(tmp_path, monkeypatch):
+    features = [
+        {'properties': {'name':'Шиши','type':'city','osm_value':'village','osm_type':'N','osm_id':1,'state':'Свердловская область','country':'Россия'}},
+        {'properties': {'name':'Шиши','type':'city','osm_value':'village','osm_type':'N','osm_id':2,'state':'Другая область','country':'Россия'}},
+        {'properties': {'name':'Шиши склад','type':'locality','osm_value':'industrial','osm_type':'N','osm_id':3,'state':'Свердловская область','country':'Россия'}},
+    ]
+    routing.location_suggestions.cache_clear()
+    monkeypatch.setattr(routing, 'urlopen', lambda *args, **kwargs: io.BytesIO(json.dumps({'features':features}).encode()))
+    with TestClient(create_app(tmp_path / 'locations.sqlite3')) as client:
+        result = client.get('/api/v1/locations', params={'kind':'city','q':'Шиши','region':'Свердловская область'})
+        assert result.status_code == 200
+        assert result.json()[0] == {'id':'N:1','name':'Шиши','city':'Шиши','region':'Свердловская область','country':'Россия'}
+        assert len(result.json()) == 2
+        assert client.get('/api/v1/locations', params={'kind':'invalid','q':'Шиши'}).status_code == 422
+    routing.location_suggestions.cache_clear()

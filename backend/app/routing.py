@@ -1,4 +1,6 @@
 ﻿import json
+import time
+from functools import lru_cache
 from typing import Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -103,3 +105,59 @@ def search_places(q: str = Query(min_length=2, max_length=160), latitude: float 
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
     return result
+
+
+LocationKind = Literal['country', 'region', 'city']
+
+
+class LocationSuggestion(BaseModel):
+    id: str
+    name: str
+    country: str = ''
+    region: str = ''
+    city: str = ''
+
+
+@lru_cache(maxsize=256)
+def location_suggestions(query: str, kind: LocationKind, cache_period: int):
+    layers = {'country': ['country'], 'region': ['state', 'county'], 'city': ['city', 'locality']}[kind]
+    params = [('q', query), ('limit', '15'), *[('layer', layer) for layer in layers]]
+    upstream = fetch_json(Request(f'{SEARCH_URL}?{urlencode(params)}', headers={
+        'User-Agent': 'TripBuild-local-demo/1.0', 'Accept-Language': 'ru',
+    }), 'Photon')
+    if not isinstance(upstream, dict) or not isinstance(upstream.get('features'), list):
+        raise HTTPException(502, 'Photon вернул некорректный ответ.')
+    result = []
+    seen = set()
+    for feature in upstream['features']:
+        try:
+            data = feature['properties']
+            name, layer = data.get('name'), data.get('type')
+            if not isinstance(name, str) or not name.strip() or layer not in layers:
+                continue
+            if kind == 'city' and layer == 'locality' and data.get('osm_value') not in ('city', 'town', 'village', 'hamlet', 'isolated_dwelling', 'locality'):
+                continue
+            country = name if kind == 'country' else (data.get('country') or '')
+            region = name if kind == 'region' else (data.get('state') or data.get('county') or '') if kind == 'city' else ''
+            city = name if kind == 'city' else ''
+            key = (country, region, city)
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append(LocationSuggestion(id=f"{data.get('osm_type', '')}:{data.get('osm_id', '')}", name=name, country=country, region=region, city=city))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return tuple(result)
+
+
+@router.get('/locations', response_model=list[LocationSuggestion])
+def search_locations(kind: LocationKind, q: str = Query(min_length=2, max_length=120), country: str = Query('', max_length=120), region: str = Query('', max_length=120)):
+    query = q.strip()
+    if len(query) < 2:
+        raise HTTPException(422, 'Введите минимум два символа.')
+    results = location_suggestions(query.casefold(), kind, int(time.monotonic() // 300))
+    # Prefer matches in the already selected location, while allowing a different city or country.
+    return sorted(results, key=lambda item: (
+        bool(country and item.country.casefold() != country.strip().casefold()),
+        bool(region and item.region.casefold() != region.strip().casefold()),
+    ))[:8]

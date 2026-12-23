@@ -941,8 +941,6 @@ button:link, button:visited { color: inherit; }
 @media (max-width: 1000px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: minmax(0,1fr); } .catalog-view:not(.show-map) .discovery-card { min-height: 360px; } .catalog-toolbar .catalog-location { flex-basis: 100%; } .mobile-switch button { color: #e4ede7; } }
 .travel-fields { display: grid; gap: 12px; min-width: 0; }
-.travel-fields .return-checkbox { display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: 13px; }
-.travel-fields .return-checkbox input { width: 18px; height: 18px; min-height: 0; flex: none; accent-color: #9eb4a3; }
 .travel-details:empty { display: none; }
 .travel-details p { margin: 8px 0; color: #d3ded7; }
 .community-panel { display: grid; gap: 12px; padding: 16px; margin: 18px 0; border: 1px solid var(--glass-line); border-radius: 18px; background: var(--glass-surface); min-width: 0; }
@@ -971,3 +969,20 @@ button:link, button:visited { color: inherit; }
 .tariff-row small { display: block; color: #b5c6ba; overflow-wrap: anywhere; }
 .auth-dialog { max-height: calc(100dvh - 24px); overflow-y: auto; }
 @media (max-width: 650px) { .tariff-row { grid-template-columns: 1fr; } .community-panel { padding: 12px; } }
+.location-editor { align-items: start; gap: 12px; }
+.location-field { display: grid; gap: 6px; min-width: 0; }
+.location-field.location-city, .location-attribution { grid-column: 1 / -1; }
+.location-editor .location-field label { grid-column: auto; margin: 0; }
+.location-dropdown { padding: 5px; background: var(--glass-popover); border: 1px solid var(--glass-line); border-radius: 12px; min-width: 0; max-height: 240px; overflow-y: auto; }
+.location-dropdown .hint { margin: 6px; }
+.location-option { display: grid; gap: 3px; border-radius: 9px; padding: 10px 8px; cursor: pointer; overflow-wrap: anywhere; }
+.location-option:hover, .location-option.active { background: #ffffff16; }
+.location-option strong { color: #f5f3ec; font-size: 13px; }
+.location-option small { color: #c4d2c8; font-size: 11px; }
+.location-option small:empty { display: none; }
+.location-attribution { font-size: 11px; }
+.transport-picker { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--glass-line); border-radius: 12px; }
+.transport-picker legend { padding: 0 5px; color: #e4ede7; font-weight: 600; }
+.transport-picker .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.transport-picker button { min-height: 40px; white-space: normal; }
+@media (max-width: 650px) { .location-editor { grid-template-columns: minmax(0, 1fr) !important; } .location-field, .location-attribution { grid-column: 1/-1; } }

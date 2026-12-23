@@ -65,6 +65,7 @@ class RouteCreate(BaseModel):
     duration_hours: float | None = Field(default=None, gt=0, le=8760, allow_inf_nan=False)
     return_hours: float | None = Field(default=None, ge=0, le=8760, allow_inf_nan=False)
     transport: Transport | None = None
+    transports: list[Transport] = Field(default_factory=list, max_length=5)
     photo: str | None = Field(default=None, max_length=700000)
     _validate_photo = field_validator('photo')(validate_photo)
 
@@ -88,6 +89,7 @@ class RoutePatch(BaseModel):
     duration_hours: float | None = Field(default=None, gt=0, le=8760, allow_inf_nan=False)
     return_hours: float | None = Field(default=None, ge=0, le=8760, allow_inf_nan=False)
     transport: Transport | None = None
+    transports: list[Transport] | None = Field(default=None, max_length=5)
     photo: str | None = Field(default=None, max_length=700000)
     _validate_photo = field_validator('photo')(validate_photo)
 
@@ -178,8 +180,9 @@ def enforce_route_limit(db, user_id):
 
 
 def insert_route(db, payload: RouteInput, owner_id: int, source_route_id=None):
-    cursor = db.execute('INSERT INTO routes(owner_id,title,description,category,status,source_route_id,country,region,city,budget_rub,tags,photo,duration_hours,return_hours,transport,moderation_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                        (owner_id, payload.title, payload.description, payload.category, payload.status, source_route_id, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), payload.photo, payload.duration_hours, payload.return_hours, payload.transport, 'approved' if payload.status == 'published' else 'draft'))
+    transports = list(dict.fromkeys(payload.transports or ([payload.transport] if payload.transport else [])))
+    cursor = db.execute('INSERT INTO routes(owner_id,title,description,category,status,source_route_id,country,region,city,budget_rub,tags,photo,duration_hours,return_hours,transport,transports,moderation_status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                        (owner_id, payload.title, payload.description, payload.category, payload.status, source_route_id, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), payload.photo, payload.duration_hours, payload.return_hours, transports[0] if transports else None, json.dumps(transports), 'approved' if payload.status == 'published' else 'draft'))
     route_id = cursor.lastrowid
     write_points(db, route_id, payload.waypoints)
     return route_id
@@ -199,6 +202,7 @@ def read_route(db, route_id, user_id=None):
     stats = db.execute('SELECT AVG(value) AS rating, COUNT(*) AS rating_count, MAX(CASE WHEN user_id=? THEN value END) AS my_rating FROM ratings WHERE route_id=?', (user_id, route_id)).fetchone()
     saved = db.execute('SELECT planned_date FROM saved_routes WHERE route_id=? AND user_id=?', (route_id, user_id)).fetchone()
     data = dict(row)
+    data['transports'] = json.loads(row['transports'])
     if data['moderation_note'] and data['owner_id'] != user_id:
         reviewer = db.execute('SELECT role FROM users WHERE id=?', (user_id,)).fetchone()
         if not reviewer or reviewer['role'] != 'admin':
@@ -255,10 +259,12 @@ def initialize(path):
         columns = {row['name'] for row in db.execute('PRAGMA table_info(routes)')}
         for column, definition in {
             'country': "TEXT NOT NULL DEFAULT ''", 'region': "TEXT NOT NULL DEFAULT ''", 'city': "TEXT NOT NULL DEFAULT ''",
-            'moderation_status': "TEXT NOT NULL DEFAULT 'draft'", 'moderation_note': "TEXT NOT NULL DEFAULT ''", 'revision': 'INTEGER NOT NULL DEFAULT 0', 'photo': 'TEXT', 'duration_hours': 'REAL', 'return_hours': 'REAL', 'transport': 'TEXT', 'budget_rub': 'REAL', 'tags': "TEXT NOT NULL DEFAULT '[]'", 'popularity': 'INTEGER NOT NULL DEFAULT 0',
+            'moderation_status': "TEXT NOT NULL DEFAULT 'draft'", 'moderation_note': "TEXT NOT NULL DEFAULT ''", 'revision': 'INTEGER NOT NULL DEFAULT 0', 'photo': 'TEXT', 'duration_hours': 'REAL', 'return_hours': 'REAL', 'transport': 'TEXT', 'transports': "TEXT NOT NULL DEFAULT '[]'", 'budget_rub': 'REAL', 'tags': "TEXT NOT NULL DEFAULT '[]'", 'popularity': 'INTEGER NOT NULL DEFAULT 0',
         }.items():
             if column not in columns:
                 db.execute(f'ALTER TABLE routes ADD COLUMN {column} {definition}')
+        if 'transports' not in columns:
+            db.execute('UPDATE routes SET transports=json_array(transport) WHERE transport IS NOT NULL')
         if 'moderation_status' not in columns:
             db.execute("UPDATE routes SET moderation_status='approved' WHERE status='published'")
         db.execute('INSERT OR IGNORE INTO users(id,display_name) VALUES(1, ?), (2, ?)', ('Александр', 'Команда TripBuild'))
@@ -328,7 +334,7 @@ def create_app(path: Path = DATABASE):
         if public_origin:
             endpoint = request.url.path
             auth_attempt = endpoint in ('/api/v1/auth/login', '/api/v1/auth/register') and request.method == 'POST'
-            geo_attempt = endpoint in ('/api/v1/routing', '/api/v1/places')
+            geo_attempt = endpoint in ('/api/v1/routing', '/api/v1/places', '/api/v1/locations')
             if auth_attempt or geo_attempt:
                 queue, limit = (auth_requests, 12) if auth_attempt else (geo_requests, 30)
                 now = time.monotonic()
@@ -418,7 +424,11 @@ def create_app(path: Path = DATABASE):
             db.execute('BEGIN IMMEDIATE')
             existing = owned(db, read_route(db, route_id, user_id), user_id)
             try:
-                payload = RouteInput.model_validate({**existing.model_dump(include=set(RouteInput.model_fields)), **patch.model_dump(exclude_unset=True)})
+                changes = patch.model_dump(exclude_unset=True)
+                if 'transports' not in changes and 'transport' in changes:
+                    changes['transports'] = [changes['transport']] if changes['transport'] else []
+                payload = RouteInput.model_validate({**existing.model_dump(include=set(RouteInput.model_fields)), **changes})
+                transports = list(dict.fromkeys(payload.transports))
             except ValidationError:
                 raise HTTPException(422, 'Некорректные данные маршрута')
             changes_content = any(name != 'status' for name in patch.model_fields_set)
@@ -428,7 +438,7 @@ def create_app(path: Path = DATABASE):
             if not changes_content and patch.status is None:
                 return existing
             moderation = 'pending' if submit or (changes_content and existing.status == 'published' and patch.status != 'draft') else 'draft'
-            db.execute('UPDATE routes SET title=?,description=?,category=?,status=?,country=?,region=?,city=?,budget_rub=?,tags=?,photo=?,duration_hours=?,return_hours=?,transport=?,moderation_status=?,moderation_note=?,revision=revision+1 WHERE id=?', (payload.title, payload.description, payload.category, 'draft', payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), payload.photo, payload.duration_hours, payload.return_hours, payload.transport, moderation, '', route_id))
+            db.execute('UPDATE routes SET title=?,description=?,category=?,status=?,country=?,region=?,city=?,budget_rub=?,tags=?,photo=?,duration_hours=?,return_hours=?,transport=?,transports=?,moderation_status=?,moderation_note=?,revision=revision+1 WHERE id=?', (payload.title, payload.description, payload.category, 'draft', payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), payload.photo, payload.duration_hours, payload.return_hours, transports[0] if transports else None, json.dumps(transports), moderation, '', route_id))
             if 'waypoints' in patch.model_fields_set:
                 write_points(db, route_id, payload.waypoints)
             return read_route(db, route_id, user_id)

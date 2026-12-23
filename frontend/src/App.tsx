@@ -1,6 +1,7 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import Map from './Map';
 import GlassSelect from './GlassSelect';
+import LocationPicker from './LocationPicker';
 import { RouteComments, OrganizationTariffs, ModerationPanel, moderationLabels } from './Community';
 import { preparePhoto } from './photos';
 import { currentSeason, seasonLogo, SeasonalIntro } from './SeasonalIntro';
@@ -11,10 +12,10 @@ import { tags, rates, budgetLabel, distanceBetween, searchable, recommendation, 
 import { request, listAllRoutes, type Category, type Route, type RouteInput, type Waypoint, type User, type Transport } from './api';
 
 const categories: Record<Category, string> = { city: 'Город', hiking: 'Поход', road: 'Автопутешествие' };
-const emptyRoute = (): RouteInput => ({ title: '', description: '', category: 'city', waypoints: [], country: '', region: '', city: '', budget_rub: null, tags: [], photo: null, duration_hours: null, return_hours: null, transport: null });
+const emptyRoute = (): RouteInput => ({ title: '', description: '', category: 'city', waypoints: [], country: '', region: '', city: '', budget_rub: null, tags: [], photo: null, duration_hours: null, transports: [] });
 type Theme = 'all' | 'long' | 'sea' | 'budget' | 'hot';
 const transports: Record<Transport, string> = { car: 'На машине', bicycle: 'На велосипеде', walking: 'Пешком', rail: 'На поезде', plane: 'На самолёте' };
-const transportOptions = Object.entries(transports).map(([value, label]) => ({ value, label }));
+const transportOptions = Object.entries(transports) as [Transport, string][];
 const durationOptions = [{ value: '', label: 'Любая' }, { value: '6', label: 'На полдня (до 6 ч)' }, { value: '24', label: 'На день' }, { value: '48', label: 'На выходные' }, { value: 'custom', label: 'Указать количество дней' }];
 const themes: Record<Theme, string> = { all: 'Все маршруты', long: 'Дальние поездки', sea: 'На море', budget: 'Самые дешёвые', hot: 'Горящие маршруты' };
 
@@ -79,8 +80,7 @@ export default function App() {
   const [budget, setBudget] = useState('');
   const [duration, setDuration] = useState('');
   const [days, setDays] = useState('');
-  const [includeReturn, setIncludeReturn] = useState(false);
-  const [transport, setTransport] = useState<Transport | ''>('');
+  const [transportFilter, setTransportFilter] = useState<Transport[]>([]);
   const [country, setCountry] = useState('');
   const [region, setRegion] = useState('');
   const [city, setCity] = useState('');
@@ -97,8 +97,8 @@ export default function App() {
     (category === 'all' || route.category === category) && searchable(route).includes(search.trim().toLowerCase()) &&
     (!country || route.country === country) && (!region || route.region === region) && (!city || route.city === city) &&
     (!budget || (route.budget_rub !== null && route.budget_rub <= Number(budget) * rates[currency])) &&
-    (!transport || route.transport === transport) &&
-    (!maxHours || (route.duration_hours != null && (!includeReturn || route.return_hours != null) && route.duration_hours + (includeReturn ? route.return_hours ?? 0 : 0) <= maxHours)) &&
+    (!transportFilter.length || transportFilter.some(mode => route.transports?.includes(mode))) &&
+    (!maxHours || (route.duration_hours != null && route.duration_hours <= maxHours)) &&
     tagFilter.every(tag => route.tags?.includes(tag)));
   if (tab === 'catalog') {
     routes.sort((a, b) => sort === 'rating' ? (b.rating ?? 0) - (a.rating ?? 0) || (b.rating_count ?? 0) - (a.rating_count ?? 0) :
@@ -125,7 +125,7 @@ export default function App() {
   useEffect(() => { void load(); }, []);
   useEffect(() => { document.querySelector<HTMLLinkElement>('link[rel=icon]')?.setAttribute('href', seasonLogo(season)); }, [season]);
   function resetFilters() {
-    setTheme('all'); setCategory('all'); setSearch(''); setCountry(''); setRegion(''); setCity(''); setBudget(''); setDuration(''); setDays(''); setIncludeReturn(false); setTransport(''); setTagFilter([]);
+    setTheme('all'); setCategory('all'); setSearch(''); setCountry(''); setRegion(''); setCity(''); setBudget(''); setDuration(''); setDays(''); setTransportFilter([]); setTagFilter([]);
   }
   function navigate(next: 'catalog' | 'mine' | 'saved') {
     if (next !== 'catalog' && !user) { setAuthOpen(true); return; }
@@ -137,7 +137,7 @@ export default function App() {
     if (!user) { setAuthOpen(true); return; }
     setProfileOpen(false);
     setNotificationsOpen(false);
-    setEditor(route ? { id: route.id, data: { title: route.title, description: route.description, category: route.category, waypoints: route.waypoints.map(point => ({ ...point })), country: route.country ?? '', region: route.region ?? '', city: route.city ?? '', budget_rub: route.budget_rub ?? null, tags: route.tags ?? [], photo: route.photo ?? null, duration_hours: route.duration_hours ?? null, return_hours: route.return_hours ?? null, transport: route.transport ?? null }, status: route.status } : { data: emptyRoute(), status: 'draft' });
+    setEditor(route ? { id: route.id, data: { title: route.title, description: route.description, category: route.category, waypoints: route.waypoints.map(point => ({ ...point })), country: route.country ?? '', region: route.region ?? '', city: route.city ?? '', budget_rub: route.budget_rub ?? null, tags: route.tags ?? [], photo: route.photo ?? null, duration_hours: route.duration_hours ?? null, transports: route.transports ?? [] }, status: route.status } : { data: emptyRoute(), status: 'draft' });
     setError(''); setNotice(''); setMobileMap(false);
   }
   function changeData(data: Partial<RouteInput>) {
@@ -237,7 +237,7 @@ export default function App() {
   const isDetail = !editor && mobileDetails && !!selected;
   const isCollection = !editor && !isDetail && tab !== 'catalog';
   const isCatalog = !editor && !isDetail && !isCollection;
-  const showDiscoverSections = isCatalog && !mobileMap && theme === 'all' && category === 'all' && !search.trim() && !city && !region && !country && !budget && !duration && !transport && !tagFilter.length && sort === 'recommended';
+  const showDiscoverSections = isCatalog && !mobileMap && theme === 'all' && category === 'all' && !search.trim() && !city && !region && !country && !budget && !duration && !transportFilter.length && !tagFilter.length && sort === 'recommended';
   const sections = showDiscoverSections ? [
     { id: 'recommended', title: 'Рекомендации для вас', items: routes },
     { id: 'long', title: themes.long, items: routes.filter(route => matchesTheme(route, 'long')) },
@@ -283,9 +283,9 @@ export default function App() {
             <label>Название<input required maxLength={120} value={editor.data.title} onChange={e => changeData({ title: e.target.value })} /></label>
             <label>Категория<GlassSelect label="Категория" value={editor.data.category} options={Object.entries(categories).map(([value, label]) => ({ value, label }))} onChange={value => changeData({ category: value as Category })} /></label>
             <label>Фото маршрута<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || photoBusy} onChange={event => { const file = event.target.files?.[0]; if (file) void uploadPhoto(file); event.target.value = ""; }} /></label>{photoBusy && <p role="status">Обработка фото…</p>}{editor.data.photo && <div className="photo-preview"><img src={editor.data.photo} alt="Фото маршрута"/><button type="button" className="secondary" onClick={() => changeData({ photo: null })}>Удалить фото</button></div>}<label>Описание<textarea rows={3} value={editor.data.description} onChange={e => changeData({ description: e.target.value })} /></label>
-            <div className="location-editor"><label>Страна<input value={editor.data.country} onChange={e => changeData({ country: e.target.value })} /></label><label>Регион<input value={editor.data.region} onChange={e => changeData({ region: e.target.value })} /></label><label>Город<input value={editor.data.city} onChange={e => changeData({ city: e.target.value })} /></label></div>
+            <LocationPicker value={editor.data} onChange={changeData}/>
             <label>Бюджет на человека, ₽<input type="number" min="0" step="1" value={editor.data.budget_rub ?? ''} onChange={e => changeData({ budget_rub: e.target.value === '' ? null : e.target.valueAsNumber })} placeholder="Не указан" /></label>
-            <div className="travel-fields"><label>Длительность путешествия, ч<input type="number" min="0.5" max="8760" step="0.5" value={editor.data.duration_hours ?? ""} onChange={event => changeData({ duration_hours: event.target.value === "" ? null : event.target.valueAsNumber })} placeholder="Не указана"/></label><label>Возвращение домой, ч<input type="number" min="0" max="8760" step="0.5" value={editor.data.return_hours ?? ""} onChange={event => changeData({ return_hours: event.target.value === "" ? null : event.target.valueAsNumber })} placeholder="Не указано"/></label><small className="hint">Укажите 0, если возвращение уже входит в длительность путешествия.</small><label>Основной транспорт<GlassSelect label="Основной транспорт" value={editor.data.transport ?? ""} options={[{ value: "", label: "Не указан" }, ...transportOptions]} onChange={value => changeData({ transport: value ? value as Transport : null })}/></label></div><h3>Интересы</h3><div className="chips editor-tags">{Object.entries(tags).map(([key, label]) => <button type="button" className={editor.data.tags.includes(key) ? 'active' : ''} key={key} onClick={() => changeData({ tags: editor.data.tags.includes(key) ? editor.data.tags.filter(tag => tag !== key) : [...editor.data.tags, key] })}>{label}</button>)}</div>
+            <div className="travel-fields"><label>Длительность путешествия, ч<input type="number" min="0.5" max="8760" step="0.5" value={editor.data.duration_hours ?? ""} onChange={event => changeData({ duration_hours: event.target.value === "" ? null : event.target.valueAsNumber })} placeholder="Не указана"/></label><fieldset className="transport-picker"><legend>Виды транспорта</legend><div className="chips">{transportOptions.map(([mode, label]) => <button type="button" key={mode} aria-pressed={editor.data.transports.includes(mode)} className={editor.data.transports.includes(mode) ? "active" : ""} onClick={() => changeData({ transports: editor.data.transports.includes(mode) ? editor.data.transports.filter(item => item !== mode) : [...editor.data.transports, mode] })}>{label}</button>)}</div></fieldset></div><h3>Интересы</h3><div className="chips editor-tags">{Object.entries(tags).map(([key, label]) => <button type="button" className={editor.data.tags.includes(key) ? 'active' : ''} key={key} onClick={() => changeData({ tags: editor.data.tags.includes(key) ? editor.data.tags.filter(tag => tag !== key) : [...editor.data.tags, key] })}>{label}</button>)}</div>
             <div className="section-title"><h2>Точки маршрута</h2><button type="button" className="secondary" onClick={() => addPoint()}>＋ Точка</button></div>
             <p className="hint">Найдите место, добавьте точку вручную или нажмите на карту.</p>
             <PlaceSearch key={editor.id ?? 'new'} points={editor.data.waypoints} onSelect={point => setEditor(old => old ? { ...old, data: { ...old.data, waypoints: [...old.data.waypoints, point] } } : old)} />
@@ -309,7 +309,7 @@ export default function App() {
                 <label>Регион<GlassSelect label="Регион" value={region} options={[{ value: "", label: "Все регионы" }, ...[...new Set(filterRoutes.filter(route => !country || route.country === country).map(route => route.region).filter(Boolean))].sort().map(value => ({ value, label: value }))]} onChange={value => { setRegion(value); setCity(""); }} /></label>
                 <label>Город<GlassSelect label="Город" value={city} options={[{ value: "", label: "Все города" }, ...[...new Set(filterRoutes.filter(route => (!country || route.country === country) && (!region || route.region === region)).map(route => route.city).filter(Boolean))].sort().map(value => ({ value, label: value }))]} onChange={setCity} /></label>
                 <div className="budget-fields"><label>Бюджет до<input type="number" min="0" value={budget} onChange={e => setBudget(e.target.value)} placeholder="Любой" /></label><label>Валюта<GlassSelect label="Валюта" value={currency} options={Object.keys(rates).map(value => ({ value, label: value }))} onChange={value => setCurrency(value as Currency)} /></label></div>
-                <div className="travel-fields"><label>Длительность путешествия<GlassSelect label="Длительность путешествия" value={duration} options={durationOptions} onChange={setDuration}/></label>{duration === "custom" && <label>Количество дней<input type="number" min="1" max="365" step="1" value={days} onChange={event => setDays(event.target.value)} placeholder="Например, 3"/></label>}<label className="return-checkbox"><input type="checkbox" checked={includeReturn} disabled={!duration} onChange={event => setIncludeReturn(event.target.checked)}/> С учётом возвращения домой</label><label>Транспорт<GlassSelect label="Транспорт" value={transport} options={[{ value: "", label: "Без разницы" }, ...transportOptions]} onChange={value => setTransport(value as Transport | "")}/></label></div><small className="hint">Демонстрационные курсы: 1 EUR = 100 ₽, 1 USD = 90 ₽.</small>
+                <div className="travel-fields"><label>Длительность путешествия<GlassSelect label="Длительность путешествия" value={duration} options={durationOptions} onChange={setDuration}/></label>{duration === "custom" && <label>Количество дней<input type="number" min="1" max="365" step="1" value={days} onChange={event => setDays(event.target.value)} placeholder="Например, 3"/></label>}<fieldset className="transport-picker"><legend>Транспорт</legend><div className="chips"><button type="button" aria-pressed={!transportFilter.length} className={!transportFilter.length ? "active" : ""} onClick={() => setTransportFilter([])}>Без разницы</button>{transportOptions.map(([mode,label]) => <button type="button" key={mode} aria-pressed={transportFilter.includes(mode)} className={transportFilter.includes(mode) ? "active" : ""} onClick={() => setTransportFilter(old => old.includes(mode) ? old.filter(item => item !== mode) : [...old, mode])}>{label}</button>)}</div></fieldset></div><small className="hint">Демонстрационные курсы: 1 EUR = 100 ₽, 1 USD = 90 ₽.</small>
                 <div className="chips tag-filters">{Object.entries(tags).map(([key, label]) => <button type="button" key={key} className={tagFilter.includes(key) ? 'active' : ''} onClick={() => setTagFilter(old => old.includes(key) ? old.filter(tag => tag !== key) : [...old, key])}>{label}</button>)}</div>
                 <button className="text-button" onClick={resetFilters}>Сбросить фильтры</button>
               </div>}
@@ -321,7 +321,7 @@ export default function App() {
                   <strong>{route.title}</strong><span className="route-category">{(isCatalog ? [route.city, route.country] : [route.city, route.region, route.country]).filter(Boolean).join(' · ') || categories[route.category]}</span>{!isCatalog && <span className="card-description">{route.description}</span>}
                   {!isCatalog && <span className="route-author">{route.author_name}</span>}<span className="route-meta">{plural(route.waypoints.length, ["точка", "точки", "точек"])} · ≈ {distance(route.waypoints)} км</span>
                   {!isCatalog && <span className="card-tags">{route.tags?.slice(0, 3).map(tag => <span key={tag}>{tags[tag] ?? tag}</span>)}</span>}
-                  {(route.duration_hours != null || route.transport) && <span className="route-meta">{[route.duration_hours != null ? formatDuration(route.duration_hours) : "", route.transport ? transports[route.transport] : ""].filter(Boolean).join(" · ")}</span>}{route.planned_date && <span className="route-meta">Запланировано на {route.planned_date}</span>}
+                  {(route.duration_hours != null || route.transports?.length) && <span className="route-meta">{[route.duration_hours != null ? formatDuration(route.duration_hours) : "", route.transports?.map(mode => transports[mode]).join(", ") ?? ""].filter(Boolean).join(" · ")}</span>}{route.planned_date && <span className="route-meta">Запланировано на {route.planned_date}</span>}
                 </button>
                 <div className="card-bottom"><span className="card-rating">{route.rating == null ? 'Без оценок' : '★ ' + route.rating.toFixed(1)} {!isCatalog && <small>({route.rating_count ?? 0}) · {plural(route.popularity ?? 0, ["просмотр", "просмотра", "просмотров"])}</small>}</span><strong>{budgetLabel(route.budget_rub, currency)}</strong></div>
                 <div className="card-actions">{tab === 'mine' ? <><button className="secondary" onClick={() => startEdit(route)}>{route.status === 'draft' ? 'Продолжить' : 'Редактировать'}</button><button className="secondary" disabled={busy} onClick={() => void removeRoute(route)}>Удалить</button></> : route.status === 'published' && <button className={'save-icon ' + (route.saved ? 'is-saved' : '')} disabled={busy} aria-label={route.saved ? 'Удалить из сохранённых' : 'Сохранить маршрут'} onClick={() => void saveFavorite(route, !route.saved)}>{route.saved ? '♥' : '♡'}</button>}<button className="primary card-open-action" onClick={() => chooseRoute(route)}>Открыть маршрут <span aria-hidden="true">↗</span></button></div></div>
@@ -334,7 +334,7 @@ export default function App() {
                 {selected.saved && selected.planned_date && <button className="text-button" disabled={busy} onClick={() => void saveFavorite(selected, true, null)}>Убрать дату</button>}
                 <div className="rating-control"><span>{selected.my_rating ? `Ваша оценка: ${selected.my_rating} из 5` : 'Оценить маршрут'}</span><div className="rating-stars" role="group" aria-label="Ваша оценка маршрута">{[1, 2, 3, 4, 5].map(value => <button key={value} disabled={busy} aria-label={value + ' из 5'} aria-pressed={selected.my_rating === value} onClick={() => void rate(selected, value)}>{value <= (selected.my_rating ?? 0) ? '★' : '☆'}</button>)}</div></div>
               </div>}
-              <div className="travel-details">{selected.transport && <p>Транспорт: {transports[selected.transport]}</p>}{selected.duration_hours != null && <p>Длительность: {formatDuration(selected.duration_hours)}{selected.return_hours != null && selected.return_hours > 0 && " · с возвращением " + formatDuration(selected.duration_hours + selected.return_hours)}</p>}</div><h3>Остановки</h3><ol className="waypoints">{selected.waypoints.map((point, index) => <li key={index}><span className="waypoint-number">{index + 1}</span><div><strong>{point.name}</strong>{point.note && <p>{point.note}</p>}<small>{point.latitude.toFixed(4)}° · {point.longitude.toFixed(4)}°</small></div></li>)}</ol>
+              <div className="travel-details">{!!selected.transports?.length && <p>Транспорт: {selected.transports.map(mode => transports[mode]).join(", ")}</p>}{selected.duration_hours != null && <p>Длительность: {formatDuration(selected.duration_hours)}</p>}</div><h3>Остановки</h3><ol className="waypoints">{selected.waypoints.map((point, index) => <li key={index}><span className="waypoint-number">{index + 1}</span><div><strong>{point.name}</strong>{point.note && <p>{point.note}</p>}<small>{point.latitude.toFixed(4)}° · {point.longitude.toFixed(4)}°</small></div></li>)}</ol>
               <div className="detail-actions">{selected.owner_id === user?.id || user?.role === 'admin' ? <><button className="secondary" disabled={busy} onClick={() => startEdit(selected)}>Редактировать</button><button className="secondary" disabled={busy} onClick={() => void removeRoute(selected)}>Удалить</button>{selected.status === 'draft' && selected.moderation_status !== 'pending' && <button className="primary" disabled={busy} onClick={() => void action(selected, 'publish')}>Отправить на проверку</button>}</> : <button className="primary wide" disabled={busy} onClick={() => void action(selected, 'copy')}>＋ Скопировать маршрут</button>}</div>
             {user?.role === "admin" && selected.moderation_status === "pending" && <ModerationPanel key={selected.id + ":" + selected.revision} route={selected} onDone={refresh}/>}<RouteComments key={selected.id} route={selected} user={user} onSignIn={() => setAuthOpen(true)}/></article>}
           </>}
