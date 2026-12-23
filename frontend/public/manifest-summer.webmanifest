@@ -1,0 +1,23 @@
+{
+  "name": "TripBuild — Конструктор маршрутов",
+  "short_name": "TripBuild",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#141916",
+  "theme_color": "#FF9653",
+  "icons": [
+    {
+      "src": "/icon-summer-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-summer-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ],
+  "id": "/"
+}

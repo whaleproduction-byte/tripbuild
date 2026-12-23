@@ -940,3 +940,8 @@ button:link, button:visited { color: inherit; }
 @media (max-width: 1350px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (max-width: 1000px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
 @media (max-width: 650px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: minmax(0,1fr); } .catalog-view:not(.show-map) .discovery-card { min-height: 360px; } .catalog-toolbar .catalog-location { flex-basis: 100%; } .mobile-switch button { color: #e4ede7; } }
+.travel-fields { display: grid; gap: 12px; min-width: 0; }
+.travel-fields .return-checkbox { display: flex; flex-direction: row; align-items: center; gap: 9px; font-size: 13px; }
+.travel-fields .return-checkbox input { width: 18px; height: 18px; min-height: 0; flex: none; accent-color: #9eb4a3; }
+.travel-details:empty { display: none; }
+.travel-details p { margin: 8px 0; color: #d3ded7; }

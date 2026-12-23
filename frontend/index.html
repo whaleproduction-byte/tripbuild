@@ -7,6 +7,15 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      (() => {
+        const seasons = ["winter", "spring", "summer", "autumn"];
+        const season = seasons[Math.floor((new Date().getMonth() + 1) % 12 / 3)];
+        document.querySelector('link[rel="icon"]').href = `/logo-${season}.svg`;
+        document.querySelector('link[rel="apple-touch-icon"]').href = `/icon-${season}-180.png`;
+        document.querySelector('link[rel="manifest"]').href = `/manifest-${season}.webmanifest`;
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@900&amp;family=Inter:wght@400;500;600;700;800&amp;family=Manrope:wght@400;500;600;700&amp;family=Golos+Text:wght@400;500;600;700&amp;family=Playfair+Display:ital,wght@0,500;1,500&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
