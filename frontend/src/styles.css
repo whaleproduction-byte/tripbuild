@@ -986,3 +986,13 @@ button:link, button:visited { color: inherit; }
 .transport-picker .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .transport-picker button { min-height: 40px; white-space: normal; }
 @media (max-width: 650px) { .location-editor { grid-template-columns: minmax(0, 1fr) !important; } .location-field, .location-attribution { grid-column: 1/-1; } }
+
+.install-prompt { display: grid; grid-template-columns: 48px minmax(0,1fr) auto; gap: 10px 12px; align-items: center; padding: 14px; margin: 0 0 16px; border: 1px solid var(--glass-line); border-radius: 20px; background: var(--glass-surface); position: relative; }
+.install-prompt-logo { width: 48px; height: 48px; padding: 5px; border-radius: 14px; background: #19251e; }
+.install-prompt-copy { min-width: 0; }
+.install-prompt-copy strong { color: #f5f3ec; font-size: 15px; line-height: 1.3; }
+.install-prompt-copy p { margin: 4px 0 0; color: #c6d3ca; font-size: 12px; line-height: 1.45; }
+.install-prompt-close.icon-button { width: 36px; min-height: 36px; border-radius: 50%; align-self: start; color: #e4ede7; font-size: 21px; }
+.install-prompt-action { grid-column: 2 / 4; grid-row: 2; justify-self: stretch; min-height: 44px; margin: 0; }
+.install-prompt-close { grid-column: 3; grid-row: 1; }
+.install-prompt-instructions { grid-column: 1 / -1; color: #e4ede7; font-size: 13px; line-height: 1.55; margin: 0; padding: 10px 12px; background: #ffffff0b; border-radius: 12px; }
