@@ -1,0 +1,163 @@
+/* Route workspace: shared navigation language with a distinct, readable map canvas. */
+body:has(.workspace:is(.show-map, .detail-view, .editor-view)) {
+  background: radial-gradient(ellipse at 75% 0%, #a8794422, transparent 55%),
+              radial-gradient(ellipse at 5% 48%, #42664e38, transparent 65%), #101916;
+}
+.workspace:is(.show-map, .detail-view, .editor-view):not(.collection-view) {
+  gap: 18px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  overflow: visible;
+  grid-template-columns: minmax(320px, 36%) minmax(0, 1fr);
+}
+.workspace:is(.show-map, .detail-view, .editor-view):not(.collection-view) > .sidebar {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid #e6f4e827;
+  border-radius: 23px;
+  background: linear-gradient(145deg, #32453b80, #1a2821a6);
+  box-shadow: inset 0 1px 0 #ffffff0d;
+}
+.workspace .map-panel {
+  border: 1px solid #e6f4e840;
+  border-radius: 23px;
+  box-shadow: 0 10px 24px #00000025;
+}
+.map-panel .map-canvas { background: #d3ddd2; }
+.map-panel .routing-controls {
+  inset: 14px auto auto 14px;
+  width: min(230px, calc(100% - 78px));
+  max-width: none;
+  padding: 14px;
+  gap: 9px;
+  border: 1px solid #e6f4e83b;
+  border-radius: 19px;
+  background: linear-gradient(145deg, #2c4035c9, #17251dd0);
+  backdrop-filter: blur(18px) saturate(115%);
+  box-shadow: 0 7px 22px #0004, inset 0 1px 0 #ffffff12;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #e4ede7;
+}
+.map-panel .routing-controls label { color: #d4dfd8; gap: 6px; }
+.map-panel .routing-controls select { color: #f5f3ec; background: #10221a55; border: 1px solid #e6f4e831; border-radius: 12px; min-height: 44px; }
+.map-panel .routing-controls .primary {
+  min-width: 0;
+  white-space: normal;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid #ffbc8f55;
+  border-radius: 13px;
+  color: #ffddc6;
+  background: #ffb07825;
+  font-size: 13px;
+  font-weight: 650;
+}
+.map-panel .routing-controls .primary:disabled { opacity: .58; }
+.map-panel .routing-controls p { color: #ffceb0; overflow-wrap: anywhere; }
+.map-panel .routing-controls small { font-size: 11px; color: #b7c8bd; }
+.map-panel .map-label, .map-panel .map-warning {
+  background: #203229df;
+  color: #e4ede7;
+  border: 1px solid #e6f4e832;
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #0004;
+  backdrop-filter: blur(12px);
+}
+.map-panel .map-warning { inset: auto auto 43px 14px; max-width: calc(100% - 28px); width: fit-content; color: #ffd2ad; }
+.map-panel .map-label { bottom: 12px; right: 12px; }
+.map-panel:has(.map-warning) .map-label { display: none; }
+.map-panel .map-pin { color: #273128; background: #ffcc9f; border: 2px solid #fff4e8; box-shadow: 0 2px 6px #0005; }
+.map-panel .map-pin-label { background: #1d3028e8; color: #f2f4ed; border: 1px solid #ffffff24; border-radius: 10px; padding: 6px 9px; font-size: 12px; font-weight: 600; }
+.map-panel .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 14px 14px 0 0; }
+.map-panel .maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; background: #203229e5; border: 1px solid #e6f4e831; box-shadow: 0 5px 16px #0004; }
+.map-panel .maplibregl-ctrl-group button { width: 44px; height: 44px; color: #e4ede7; border-color: #ffffff22; }
+.map-panel .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(1); }
+.map-panel .maplibregl-ctrl-attrib { background: #203229e8; color: #e4ede7; margin: 0 0 0 8px; border-radius: 8px 8px 0 0; padding: 2px 8px; }
+.map-panel .maplibregl-ctrl-attrib a { color: inherit; text-decoration: underline; }
+.map-panel .maplibregl-ctrl-group button:focus-visible { outline: 2px solid var(--focus-ring, #cee3d6); outline-offset: -3px; }
+@media (hover: hover) {
+  .map-panel .maplibregl-ctrl-group button:hover { background-color: #ffffff12; }
+  .map-panel .routing-controls .primary:not(:disabled):hover { background: #ffb07840; }
+}
+/* Catalogue in split view should remain a compact, easily scanned route list. */
+.catalog-view.show-map .filters { border-bottom-color: #e6f4e821; padding: 16px 14px 14px; }
+.catalog-view.show-map .theme-tabs { margin: 0 0 10px; }
+.catalog-view.show-map .theme-tabs button { font-size: 12px; padding: 8px 10px; }
+.catalog-view.show-map .discovery-sort { flex-wrap: wrap; margin-top: 8px; }
+.catalog-view.show-map .discovery-sort .sort-control { flex: 1 1 150px; }
+.catalog-view.show-map .discovery-list { gap: 10px; padding: 14px; }
+.catalog-view.show-map .discovery-card {
+  grid-template-columns: minmax(86px, 30%) minmax(0, 1fr);
+  border-radius: 16px;
+  border: 1px solid #e6f4e827;
+  background: #ffffff0b;
+  box-shadow: none;
+  padding: 10px;
+  align-items: stretch;
+  overflow: visible;
+}
+.catalog-view.show-map .discovery-card.selected { background: #ffb07810; border-color: #ffbd8b77; box-shadow: inset 0 0 0 1px #ffbd8b20; }
+.catalog-view.show-map .card-media { border-radius: 10px; overflow: hidden; min-height: 118px; }
+.catalog-view.show-map .card-photo { width: 100%; height: 100%; min-height: 118px; object-fit: cover; background: #263a30; }
+.catalog-view.show-map .card-copy { padding: 0; display: flex; flex-direction: column; min-width: 0; }
+.catalog-view.show-map .card-open strong { font-size: 16px; font-weight: 650; color: #f1f3eb; line-height: 1.35; overflow-wrap: anywhere; }
+.catalog-view.show-map .route-meta, .catalog-view.show-map .route-category { font-size: 12px; color: #c0cfc5; }
+.catalog-view.show-map .card-bottom { margin-block-start: auto; }
+.catalog-view.show-map .card-actions { flex-wrap: wrap; justify-content: flex-start; }
+.catalog-view.show-map .card-open-action { flex: 1 1 120px; white-space: normal; min-width: 0; border: 1px solid #ffffff24; color: #ffd5b5; border-radius: 12px; background: #ffffff0c; }
+.catalog-view.show-map .save-icon { background: #ffffff0c; color: #f5f3ec; border: 1px solid #ffffff24; min-width: 35px; min-height: 35px; }
+.catalog-view.show-map .save-icon.is-saved { color: #ffca9e; background: #ffb0781b; }
+/* Details and editing use calm headings and the same translucent language. */
+.workspace.detail-view .detail, .workspace.editor-view .editor { padding: 22px; background: transparent; }
+.workspace.detail-view .detail h2, .workspace.editor-view .editor h2 { font-family: "Manrope", "Golos Text", sans-serif; font-size: 24px; font-weight: 700; text-shadow: none; color: #f5f3ec; }
+.workspace.detail-view .detail h3, .workspace.editor-view .editor h3 { font-size: 16px; font-weight: 650; color: #f5f3ec; }
+.workspace.detail-view .back-to-list, .workspace.editor-view .text-button { padding: 8px 10px; text-decoration: none; border-radius: 10px; }
+.workspace.detail-view .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 12px; border: 1px solid #ffffff1f; border-radius: 14px; background: #ffffff08; }
+.workspace.detail-view .stats strong { font-size: 15px; overflow-wrap: anywhere; }
+.workspace.detail-view .stats span { color: #c3d1c7; }
+.workspace.detail-view .detail-social { border-bottom-color: #ffffff20; align-items: end; }
+.workspace.detail-view .detail-social input, .workspace.editor-view input, .workspace.editor-view textarea { border-color: #ffffff2d; background: #101f1855; border-radius: 13px; }
+.workspace.detail-view .detail-social input { min-height: 44px; }
+.workspace.detail-view .detail-social label { flex: 1 1 140px; min-width: 0; }
+.workspace.detail-view .waypoint-number { background: #ffb07820; border: 1px solid #ffb0785e; color: #ffd1a8; font-size: 13px; }
+.workspace.detail-view .waypoints li:not(:last-child)::before { border-left-color: #bfd1c34d; }
+.workspace.detail-view .waypoints li > div { min-width: 0; overflow-wrap: anywhere; }
+.workspace.editor-view .section-title { align-items: flex-start; }
+.workspace.editor-view .section-title h2 { font-size: 20px; margin: 4px 0; overflow-wrap: anywhere; }
+.workspace.editor-view fieldset, .workspace.editor-view .place-search { border-color: #ffffff25; background: #ffffff08; }
+.workspace.editor-view .editor legend { color: #e6e9df; }
+.workspace.editor-view .coords, .workspace.editor-view .location-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workspace.editor-view .point-actions button { min-height: 38px; min-width: 38px; border-radius: 10px; border-color: #ffffff24; background: #ffffff0a; }
+@media (max-width: 1000px) and (min-width: 651px) {
+  .workspace:is(.show-map, .detail-view, .editor-view):not(.collection-view) { grid-template-columns: minmax(290px, 43%) minmax(0, 1fr); gap: 12px; }
+}
+@media (max-width: 650px) {
+  .workspace:is(.show-map, .detail-view, .editor-view):not(.collection-view) { gap: 12px; }
+  .workspace:is(.show-map, .detail-view, .editor-view):not(.collection-view) > .sidebar { margin: 0; overflow: visible; }
+  .workspace .map-panel { border-radius: 20px; }
+  .workspace.show-map .map-panel, .workspace.detail-view .map-panel { height: 55dvh; min-height: 360px; }
+  .workspace.catalog-view.show-map .map-panel { height: 53dvh; min-height: 360px; }
+  .map-panel .routing-controls, .catalog-view.show-map .routing-controls { inset: 8px auto auto 8px; width: min(184px, calc(100% - 72px)); padding: 10px; font-size: 12px; }
+  .map-panel .routing-controls .primary, .catalog-view.show-map .routing-controls .primary { min-height: 42px; font-size: 12px; }
+  .map-panel .maplibregl-ctrl-top-right .maplibregl-ctrl { margin: 8px 8px 0 0; }
+  .map-panel .map-pin-label { max-width: 90px; font-size: 10px; padding: 4px 6px; }
+  .map-panel .map-warning { bottom: 32px; }
+  .workspace.catalog-view.show-map .route-sheet { margin: 0; padding: 16px; border-radius: 20px; border-color: #ffffff26; background: linear-gradient(145deg,#32453b80,#1a2821a6); box-shadow: none; }
+  .workspace.catalog-view.show-map .route-sheet::before { display: none; }
+  .workspace.detail-view .detail, .workspace.editor-view .editor { padding: 16px; }
+  .workspace.detail-view .detail-actions .primary, .workspace.detail-view .detail-actions .secondary { min-height: 44px; }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .map-panel .routing-controls { background: #21342bef; }
+}
+@media (forced-colors: active) {
+  .map-panel .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: none; }
+  .map-panel .maplibregl-ctrl-group button:focus-visible { outline-color: Highlight; }
+}
+
+/* MapLibre sets the transform from geographic coordinates; keep marker origins absolute. */
+.map-panel .maplibregl-marker.map-pin { position: absolute; top: 0; left: 0; }
+@media (max-width: 650px) { .workspace:is(.show-map, .detail-view, .editor-view):not(.collection-view) { grid-template-columns: minmax(0,1fr); } }

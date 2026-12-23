@@ -1,6 +1,6 @@
 export type Category = 'city' | 'hiking' | 'road';
 export type Waypoint = { name: string; latitude: number; longitude: number; note: string };
-export type RouteInput = { title: string; description: string; category: Category; waypoints: Waypoint[]; country: string; region: string; city: string; budget_rub: number | null; tags: string[] };
+export type RouteInput = { title: string; description: string; category: Category; waypoints: Waypoint[]; country: string; region: string; city: string; budget_rub: number | null; tags: string[]; photo: string | null };
 export type Route = RouteInput & { id: number; owner_id: number; status: 'draft' | 'published'; source_route_id: number | null; author_name: string; rating: number | null; rating_count: number; my_rating: number | null; popularity: number; saved: boolean; planned_date: string | null };
 
 export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {

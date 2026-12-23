@@ -63,15 +63,15 @@ main.manager-app {
   background: radial-gradient(ellipse at 75% 0%, #65482d55, transparent 55%), radial-gradient(ellipse at 8% 30%, #416d5355, transparent 60%), #141c19;
 }
 .manager-app .manager-header, .manager-app .manager-inbox, .manager-app .manager-thread {
-  border: 1px solid #e6f4e827; border-radius: 22px; background: #19251ed9; overflow: hidden;
+  border: 1px solid #e6f4e827; border-radius: 22px; background: linear-gradient(150deg,#40534a42,#18282078); backdrop-filter: blur(18px); overflow: hidden;
 }
-.manager-brand { display: flex; align-items: center; gap: 7px; color: #f5f8fa; font-family: "Rubik", "Golos Text", sans-serif; font-weight: 900; letter-spacing: -.035em; }
+.manager-brand { display: flex; align-items: center; gap: 7px; color: #f5f8fa; font-family: "Manrope", "Golos Text", sans-serif; font-weight: 700; letter-spacing: -.035em; }
 .manager-brand img { width: 42px; height: 34px; object-fit: contain; }
-.manager-header h1 { font-size: 19px; font-weight: 750; color: #f9c76e; }
+.manager-header h1 { font-size: 19px; font-weight: 700; color: #f5f3ec; }
 .manager-header a { padding: 10px 14px; border: 1px solid #ffffff24; border-radius: 14px; color: #f5f8fa; }
 .manager-header a:hover { background: #ffffff10; }
 .manager-workspace { gap: 12px; }
-.manager-inbox h2 { color: #b7dcee; font-size: 24px; font-weight: 750; }
+.manager-inbox h2 { color: #f5f3ec; font-size: 24px; font-weight: 700; }
 .manager-filters { flex-wrap: wrap; }
 .manager-filters button { min-height: 44px; padding: 8px 10px; border-radius: 14px; font-size: 12px; }
 .manager-filters button[aria-pressed=true] { border-color: #ffb07855; background: #f1b17617; color: #ffcb9e; }
@@ -80,7 +80,7 @@ main.manager-app {
 .manager-card.active { background: #f1b17615; box-shadow: inset 3px 0 #f9c76e; }
 .manager-card p { color: #d3ded7; }
 .manager-thread-header, .manager-composer { background: #ffffff06; }
-.manager-thread-header h2 { color: #f9c76e; }
+.manager-thread-header h2 { color: #f5f3ec; }
 .manager-placeholder h2 { color: #99c39a; font-size: 25px; }
 .manager-brief { background: #ffffff09; border-radius: 18px; }
 .manager-brief h3 { color: #b7dcee; }
@@ -89,7 +89,7 @@ main.manager-app {
 .manager-message.manager { background: #493b29; }
 .manager-message strong { color: #b7dcee; }
 .manager-message.manager strong { color: #f9c76e; }
-.manager-composer textarea { background: #14201b; color: #f5f8fa; border-radius: 14px; }
+.manager-composer textarea { background: #ffffff0b; color: #f5f8fa; border-radius: 14px; }
 .manager-composer textarea::placeholder { color: #bcc7bd; }
 .manager-app button.primary, .manager-app button.secondary { min-height: 44px; border-radius: 13px; }
 @media (max-width: 700px) {

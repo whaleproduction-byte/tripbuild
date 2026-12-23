@@ -34,7 +34,7 @@ body { margin: 0; }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; transition: background .15s, border-color .15s; }
 button:disabled { opacity: .55; cursor: not-allowed; }
-button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--accent-primary-hover); outline-offset: 3px; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #d5e5db; outline-offset: 2px; }
 a { color: inherit; text-decoration: none; }
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 36px; height: 72px; border-bottom: 1px solid var(--border-default); background: var(--bg-page); }
 .brand { display: flex; align-items: center; font-size: 25px; font-weight: 800; letter-spacing: -1.5px; white-space: nowrap; }
@@ -766,20 +766,7 @@ body:has(.catalog-view:not(.show-map))::before { background: linear-gradient(180
 @media (max-width: 650px) {
   .explore-heading .explore-lettering { font-size: clamp(26px, 8.3vw, 44px); gap: .08em .20em; }
 }
-/* The seasonal palette also carries through the route library, account and editor. */
-.masthead h1, .profile-page h1, .auth-header h2, .detail h2, .editor h2 {
-  font-family: "Rubik", "Golos Text", sans-serif;
-  font-weight: 900;
-  letter-spacing: -.035em;
-  color: #f5f8fa;
-  text-shadow: 0 2px 0 #709bb5, 0 4px 8px #101e2877;
-  overflow-wrap: anywhere;
-}
-.masthead h1, .profile-page h1 { font-size: clamp(26px, 3.2vw, 44px); }
-.masthead h1::after, .profile-page h1::after {
-  content: ''; display: block; width: 3.4em; height: 4px; margin-top: 9px;
-  border-radius: 6px; background: linear-gradient(90deg, #99c39a 25%, #f9c76e 25% 50%, #f2a9bc 50% 75%, #b7dcee 75%);
-}
+/* Route library, account and editor surfaces. */
 .collection-grid .discovery-card, .profile-card, .auth-dialog, .notification-panel, .tour-chat {
   border: 1px solid #e6f4e827;
   border-radius: 24px;
@@ -870,3 +857,86 @@ body:has(.catalog-view:not(.show-map))::before { background: linear-gradient(180
 @supports not (backdrop-filter: blur(1px)) {
   .tour-chat, .auth-dialog { background: #23352de8; }
 }
+/* Shared interaction and surface system across discovery, collections and account. */
+:root {
+  --glass-surface: linear-gradient(150deg,#40534a42,#18282078);
+  --glass-popover: linear-gradient(145deg,#33483de0,#16271cc2);
+  --glass-line: #e6f4e82b;
+  --focus-ring: #cee3d6;
+  --focus-glow: #cee3d626;
+}
+body { caret-color: transparent; }
+input, textarea, [contenteditable=true] { caret-color: #eaf5ec; }
+button, summary, [role=option] { cursor: pointer; user-select: none; caret-color: transparent; }
+button:disabled { cursor: not-allowed; }
+::selection { color: #f5f8fa; background: #527362; }
+:is(button,a,summary,input,textarea,select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:is(input,textarea,select):focus { border-color: #cee3d68c; box-shadow: 0 0 0 2px var(--focus-glow); outline: none; }
+:is(input,textarea,select):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.city-picker summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 12px; }
+.catalog-toolbar .search-label:focus-within, .catalog-toolbar .catalog-location:focus-within, .discovery-sort .sort-control:focus-within { border-color: #cee3d68c; box-shadow: 0 0 0 2px var(--focus-glow); }
+.search-label input:focus { box-shadow: none; outline: none; }
+.auth-dialog :is(button,input):focus-visible, .tour-chat :is(button,textarea):focus-visible, .tour-launcher:focus-visible { outline-color: var(--focus-ring); }
+.auth-form input:focus, .tour-composer textarea:focus { border-color: #cee3d68c; box-shadow: 0 0 0 2px var(--focus-glow); }
+.auth-form input:focus-visible, .tour-composer textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* Main sections use the same atmosphere and understated headings as the catalog. */
+body:has(.adventure-nav) { isolation: isolate; background: #101916; }
+body:has(.adventure-nav)::before { content: ''; position: fixed; inset: -35px; z-index: -1; pointer-events: none; background: linear-gradient(180deg,#0b141aa0,#10191694 45%,#101916f0 92%),url('/images/hiking.jpg') center 38% / cover; opacity: .58; filter: blur(38px) saturate(.85); }
+body:has(.adventure-nav)::after { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: radial-gradient(ellipse at 70% 8%,#bb74334a,transparent 58%),radial-gradient(ellipse at 15% 50%,#3b776045,transparent 56%); }
+.masthead h1, .profile-page h1, .detail h2, .editor h2 { font-family: "Manrope", "Golos Text", sans-serif; font-weight: 700; color: #f5f3ec; text-shadow: none; letter-spacing: -.045em; }
+.masthead h1, .profile-page h1 { font-size: clamp(26px,3.2vw,42px); line-height: 1.2; }
+
+.masthead p, .profile-page p { color: #d3ded7; line-height: 1.6; }
+.collection-view { background: transparent; border: 0; box-shadow: none; }
+.collection-view .sidebar { background: transparent; }
+.collection-view .filters { padding: 0 0 18px; }
+.collection-view .search-label, .filter-extra :is(input,select), .editor :is(input,textarea,select), .auth-form input, .tour-composer textarea { background: #ffffff0b; border-color: var(--glass-line); }
+.collection-tabs button, .chips button { background: #ffffff0b; border-color: var(--glass-line); color: #e4ede7; }
+.collection-tabs button.active, .chips button.active, .mobile-switch button.active { background: #ffb07820; border-color: #ffb07855; color: #ffcdac; }
+.collection-grid .discovery-card, .profile-card { background: var(--glass-surface); border-color: var(--glass-line); }
+.collection-view .empty, .collection-view .collection-empty { background: var(--glass-surface); border: 1px solid var(--glass-line); border-radius: 22px; color: #d3ded7; padding: 28px; margin: 0; }
+.collection-view .empty button, .collection-view .collection-empty button { margin-top: 12px; }
+.notification-panel, .city-options { background: var(--glass-popover); backdrop-filter: blur(18px) saturate(115%); border-color: var(--glass-line); }
+.city-options button[aria-pressed=true] { background: #ffb07820; color: #ffcdac; }
+.tour-launcher { background: linear-gradient(135deg,#dcefe22b,#ffb07825); backdrop-filter: blur(15px) saturate(120%); border: 1px solid #ffc2985c; color: #ffe0c4; box-shadow: inset 0 1px 0 #ffffff20, 0 8px 26px #00000035; }
+.tour-launcher:hover, .tour-launcher[aria-expanded=true] { background: #ffb07832; border-color: #ffc29888; }
+.primary, .auth-form .primary, .tour-composer .primary { background: #ffb07826; border: 1px solid #ffb07866; color: #ffdebf; }
+.primary:hover, .primary:active, .auth-form .primary:hover, .tour-composer .primary:hover { background: #ffb0783d; color: #fff0de; }
+.primary:disabled, .auth-form .primary:disabled, .tour-composer .primary:disabled { background: #ffffff08; border-color: #ffffff18; color: #a7b3a9; }
+.secondary { background: #ffffff0b; border-color: var(--glass-line); }
+.secondary:hover { background: #ffffff18; }
+.text-button, .back-to-list { text-decoration: none; border-radius: 8px; }
+.text-button:hover, .back-to-list:hover { color: #ffe0c4; text-decoration: underline; }
+@media (max-width: 650px) {
+  .collection-view .empty, .collection-view .collection-empty { padding: 18px; }
+  .masthead h1, .profile-page h1 { font-size: 28px; }
+  .tour-launcher { bottom: 80px; }
+  .tour-chat { bottom: 137px; max-height: calc(100dvh - 157px); }
+}
+@media (forced-colors: active) {
+  :is(button,a,summary,input,textarea,select):focus-visible { outline: 2px solid Highlight; }
+}
+.adventure-nav, body:has(.catalog-view:not(.show-map)) .adventure-nav, .bottom-nav { background: linear-gradient(160deg,#d9f3de12,#19251d95 60%,#101914bb); border-color: var(--glass-line); backdrop-filter: blur(18px) saturate(115%); }
+@media (max-width: 650px) { .topbar.adventure-nav { background: #19251da8; backdrop-filter: blur(18px) saturate(115%); } }
+/* Text fields indicate focus at their existing rounded border. */
+:is(input,textarea):focus-visible, .auth-form input:focus-visible, .tour-composer textarea:focus-visible { outline: none; border-color: #cee3d6aa; box-shadow: 0 0 0 2px var(--focus-glow); }
+.search-label input:focus-visible { outline: none; box-shadow: none; }
+@media (forced-colors: active) { :is(input,textarea):focus-visible, .auth-form input:focus-visible, .tour-composer textarea:focus-visible { outline: 2px solid Highlight; } }
+@media (max-width: 650px) { .collection-tabs { flex-wrap: wrap; overflow: visible; } .collection-tabs button { white-space: normal; min-height: 40px; } }
+
+/* Catalog layout and consistent touch controls. */
+.explore-heading h1 { font-family: "Manrope", "Golos Text", sans-serif; font-size: clamp(32px, 4vw, 56px); font-weight: 800; letter-spacing: -.02em; color: #f5f3ec; text-shadow: none; -webkit-text-stroke: 0; }
+.catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; scroll-snap-type: none; gap: 18px; }
+.catalog-view:not(.show-map) .card-media::after { background: linear-gradient(180deg, #10191608 15%, #10191670 34%, #101916dd 60%, #101916fa 100%); }
+.catalog-view:not(.show-map) .route-meta, .catalog-view:not(.show-map) .route-category { color: #f3f5ef; }
+.catalog-view:not(.show-map) .card-rating { color: #ffdfb6; }
+.theme-tabs button svg { width: 18px; height: 18px; flex: none; color: currentColor; }
+button { -webkit-tap-highlight-color: transparent; }
+button:link, button:visited { color: inherit; }
+.photo-preview { display: grid; gap: 10px; }
+.photo-preview img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 14px; }
+.editor input[type=file] { min-width: 0; max-width: 100%; }
+.editor input::file-selector-button { background: #ffffff10; color: #f5f3ec; border: 1px solid var(--glass-line); border-radius: 9px; padding: 8px; margin-right: 8px; cursor: pointer; }
+@media (max-width: 1350px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 1000px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media (max-width: 650px) { .catalog-view:not(.show-map) .discovery-list, .catalog-view:not(.show-map) .discovery-section .discovery-list, .collection-grid { grid-template-columns: minmax(0,1fr); } .catalog-view:not(.show-map) .discovery-card { min-height: 360px; } .catalog-toolbar .catalog-location { flex-basis: 100%; } .mobile-switch button { color: #e4ede7; } }

@@ -1,4 +1,6 @@
 import os
+import base64
+import binascii
 import json
 import time
 import asyncio
@@ -12,7 +14,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Query, Depends, Request
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, StringConstraints, field_validator
 
 from .routing import router as routing_router
 from .tour_chat import router as tour_chat_router
@@ -34,6 +36,20 @@ class Waypoint(BaseModel):
     note: str = Field(default='', max_length=1000)
 
 
+def validate_photo(value):
+    if value is None:
+        return None
+    if not value.startswith('data:image/jpeg;base64,'):
+        raise ValueError('JPEG image required')
+    try:
+        raw = base64.b64decode(value.split(',', 1)[1], validate=True)
+    except (ValueError, binascii.Error):
+        raise ValueError('Invalid image') from None
+    if not raw.startswith(b'\xff\xd8\xff') or not raw.endswith(b'\xff\xd9'):
+        raise ValueError('Invalid JPEG image')
+    return value
+
+
 class RouteCreate(BaseModel):
     model_config = ConfigDict(extra='forbid')
     title: Name
@@ -45,6 +61,8 @@ class RouteCreate(BaseModel):
     city: str = Field(default='', max_length=120)
     budget_rub: float | None = Field(default=None, ge=0, le=1_000_000_000, allow_inf_nan=False)
     tags: list[Name] = Field(default_factory=list, max_length=30)
+    photo: str | None = Field(default=None, max_length=700000)
+    _validate_photo = field_validator('photo')(validate_photo)
 
 
 class RouteInput(RouteCreate):
@@ -63,6 +81,8 @@ class RoutePatch(BaseModel):
     city: str | None = Field(default=None, max_length=120)
     budget_rub: float | None = Field(default=None, ge=0, le=1_000_000_000, allow_inf_nan=False)
     tags: list[Name] | None = Field(default=None, max_length=30)
+    photo: str | None = Field(default=None, max_length=700000)
+    _validate_photo = field_validator('photo')(validate_photo)
 
 
 class Route(RouteInput):
@@ -102,8 +122,8 @@ def connection(path: Path):
 
 
 def insert_route(db, payload: RouteInput, owner_id: int, source_route_id=None):
-    cursor = db.execute('INSERT INTO routes(owner_id,title,description,category,status,source_route_id,country,region,city,budget_rub,tags) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-                        (owner_id, payload.title, payload.description, payload.category, payload.status, source_route_id, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False)))
+    cursor = db.execute('INSERT INTO routes(owner_id,title,description,category,status,source_route_id,country,region,city,budget_rub,tags,photo) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+                        (owner_id, payload.title, payload.description, payload.category, payload.status, source_route_id, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), payload.photo))
     route_id = cursor.lastrowid
     write_points(db, route_id, payload.waypoints)
     return route_id
@@ -168,7 +188,7 @@ def initialize(path):
         columns = {row['name'] for row in db.execute('PRAGMA table_info(routes)')}
         for column, definition in {
             'country': "TEXT NOT NULL DEFAULT ''", 'region': "TEXT NOT NULL DEFAULT ''", 'city': "TEXT NOT NULL DEFAULT ''",
-            'budget_rub': 'REAL', 'tags': "TEXT NOT NULL DEFAULT '[]'", 'popularity': 'INTEGER NOT NULL DEFAULT 0',
+            'photo': 'TEXT', 'budget_rub': 'REAL', 'tags': "TEXT NOT NULL DEFAULT '[]'", 'popularity': 'INTEGER NOT NULL DEFAULT 0',
         }.items():
             if column not in columns:
                 db.execute(f'ALTER TABLE routes ADD COLUMN {column} {definition}')
@@ -332,7 +352,7 @@ def create_app(path: Path = DATABASE):
                 payload = RouteInput.model_validate({**existing.model_dump(include=set(RouteInput.model_fields)), **patch.model_dump(exclude_unset=True)})
             except ValidationError:
                 raise HTTPException(422, 'Некорректные данные маршрута')
-            db.execute('UPDATE routes SET title=?,description=?,category=?,status=?,country=?,region=?,city=?,budget_rub=?,tags=? WHERE id=?', (payload.title, payload.description, payload.category, payload.status, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), route_id))
+            db.execute('UPDATE routes SET title=?,description=?,category=?,status=?,country=?,region=?,city=?,budget_rub=?,tags=?,photo=? WHERE id=?', (payload.title, payload.description, payload.category, payload.status, payload.country, payload.region, payload.city, payload.budget_rub, json.dumps(payload.tags, ensure_ascii=False), payload.photo, route_id))
             if 'waypoints' in patch.model_fields_set:
                 write_points(db, route_id, payload.waypoints)
             return read_route(db, route_id, user_id)

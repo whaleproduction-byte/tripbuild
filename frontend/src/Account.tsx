@@ -2,8 +2,8 @@ import { useState, useEffect, type FormEvent } from 'react';
 import { request, type User, type Route } from './api';
 import { currentSeason, seasonLogo } from './SeasonalIntro';
 
-export function Icon({ name }: { name: 'home' | 'bookmark' | 'plus' | 'users' | 'bell' | 'user' }) {
-  const paths = { home: <><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></>, bookmark: <path d="M6 3h12v18l-6-4-6 4z"/>, plus: <><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></>, users: <><circle cx="10" cy="8" r="3"/><path d="M3 20v-2a7 7 0 0 1 14 0v2M17 5a3 3 0 0 1 0 6M21 20v-2a6 6 0 0 0-3-5"/></>, bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>, user: <><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></> };
+export function Icon({ name }: { name: 'home' | 'bookmark' | 'plus' | 'users' | 'bell' | 'user' | 'all' | 'long' | 'sea' | 'budget' | 'hot' }) {
+  const paths = { all: <><circle cx="12" cy="12" r="9"/><path d="m15 9-2 4-4 2 2-4z"/></>, long: <path d="M4 19 20 5M10 5h10v10"/>, sea: <path d="M3 9c3-4 6 4 9 0s6 4 9 0M3 15c3-4 6 4 9 0s6 4 9 0"/>, budget: <path d="M8 20V4h5a5 5 0 0 1 0 10H6m0 3h10"/>, hot: <path d="M12 3c1 5 6 6 6 12a6 6 0 1 1-12 0c0-3 2-6 4-7 0 3 2 4 2 4z"/>, home: <><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></>, bookmark: <path d="M6 3h12v18l-6-4-6 4z"/>, plus: <><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></>, users: <><circle cx="10" cy="8" r="3"/><path d="M3 20v-2a7 7 0 0 1 14 0v2M17 5a3 3 0 0 1 0 6M21 20v-2a6 6 0 0 0-3-5"/></>, bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>, user: <><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></> };
   return <svg className="nav-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
 

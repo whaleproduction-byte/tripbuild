@@ -4,6 +4,7 @@ import type { GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { request, type Waypoint } from './api';
+import GlassSelect from './GlassSelect';
 
 type Coord = [number, number];
 type Routing = { geometry: Coord[]; distance_m: number; duration_s: number; provider: 'valhalla' };
@@ -11,7 +12,7 @@ type Mode = 'car' | 'pedestrian';
 const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const attribution = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>';
 const emptyGeometry = { type: 'FeatureCollection', features: [] } as const;
-const routeColor = '#FF9653';
+const routeColor = '#C67549';
 maplibregl.setWorkerUrl(workerUrl);
 
 export default function Map({ points, defaultMode, onAdd, buildSignal = 0 }: { points: Waypoint[]; defaultMode: Mode; onAdd?: (latitude: number, longitude: number) => void; buildSignal?: number }) {
@@ -43,7 +44,7 @@ export default function Map({ points, defaultMode, onAdd, buildSignal = 0 }: { p
           style: {
             version: 8,
             sources: { osm: { type: 'raster', tiles: [tileUrl], tileSize: 256, maxzoom: 19, attribution } },
-            layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#FAF7F2' } }, { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -0.3, 'raster-contrast': -0.08 } }],
+            layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#d3ddd2' } }, { id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -0.48, 'raster-contrast': -0.03, 'raster-brightness-max': 0.88 } }],
           },
           center: [60.61, 56.84],
           zoom: 11,
@@ -56,7 +57,7 @@ export default function Map({ points, defaultMode, onAdd, buildSignal = 0 }: { p
         map.on('load', () => {
           if (!active || !map) return;
           map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-          map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': 8, 'line-color': '#FFFFFF' } });
+          map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': 8, 'line-color': '#FFF4E8' } });
           map.addLayer({ id: 'route', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': 4, 'line-color': routeColor, 'line-dasharray': [2, 2] } });
           setReady(true);
         });
@@ -99,7 +100,8 @@ export default function Map({ points, defaultMode, onAdd, buildSignal = 0 }: { p
       const width = map.getContainer().clientWidth;
       const height = map.getContainer().clientHeight;
       const side = Math.min(60, width * 0.12);
-      map.fitBounds(bounds, { padding: { top: Math.min(130, height * 0.32), left: side, right: side, bottom: Math.min(65, height * 0.14) }, maxZoom: 14, duration: 0 });
+      const controlsHeight = map.getContainer().parentElement?.querySelector('.routing-controls')?.getBoundingClientRect().height ?? 110;
+      map.fitBounds(bounds, { padding: { top: Math.min(controlsHeight + 20, height * 0.52), left: side, right: side, bottom: Math.min(65, height * 0.14) }, maxZoom: 14, duration: 0 });
     }
   }, [ready, routeKey, result, layoutRevision]);
   async function buildRoute() {
@@ -124,9 +126,9 @@ export default function Map({ points, defaultMode, onAdd, buildSignal = 0 }: { p
     {!ready && !mapError && <p className="map-warning" role="status">Загрузка карты…</p>}
     {mapError && <p className="map-warning" role="alert">{mapError}</p>}
     <div className="routing-controls">
-      <label>Тип маршрута <select value={mode} onChange={event => { setMode(event.target.value as Mode); setRouteError(''); }}><option value="car">На автомобиле</option><option value="pedestrian">Пешком</option></select></label>
+      <label>Тип маршрута <GlassSelect label="Тип маршрута" value={mode} options={[{ value: "car", label: "На автомобиле" }, { value: "pedestrian", label: "Пешком" }]} onChange={value => { setMode(value as Mode); setRouteError(""); }} /></label>
       <button className="primary" disabled={busy || valid.length < 2 || valid.length > 10} onClick={() => void buildRoute()}>{busy ? 'Построение…' : 'Построить маршрут'}</button>
-      <div role="status">{result ? <><strong>{(result.distance_m / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} км · {Math.ceil(result.duration_s / 60)} мин</strong><small>Построено Valhalla · OpenStreetMap</small></> : <span>{busy ? 'Ищем путь по дорогам и тропам…' : routeError ? 'Показаны прямые линии между точками.' : 'Предпросмотр. Нажмите «Построить маршрут», чтобы проложить путь.'}</span>}</div>
+      <div role="status">{result ? <><strong>{(result.distance_m / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} км · {Math.ceil(result.duration_s / 60)} мин</strong><small>Построено Valhalla · OpenStreetMap</small></> : <span>{busy ? 'Ищем путь по дорогам и тропам…' : routeError ? 'Показаны прямые линии между точками.' : 'Прямые линии. Постройте маршрут по дорогам.'}</span>}</div>
       {valid.length > 10 && <p>Построение маршрута доступно для 2–10 точек.</p>}
       {routeError && <p role="alert">{routeError}</p>}
     </div>

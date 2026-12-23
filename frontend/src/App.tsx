@@ -1,5 +1,6 @@
 import { useState, useEffect, type FormEvent } from 'react';
 import Map from './Map';
+import GlassSelect from './GlassSelect';
 import { currentSeason, seasonLogo, SeasonalIntro } from './SeasonalIntro';
 import TourChat from './TourChat';
 import { AuthDialog, Profile, Icon } from './Account';
@@ -8,21 +9,19 @@ import { tags, rates, budgetLabel, distanceBetween, searchable, recommendation, 
 import { request, type Category, type Route, type RouteInput, type Waypoint, type User } from './api';
 
 const categories: Record<Category, string> = { city: 'Город', hiking: 'Поход', road: 'Автопутешествие' };
-const emptyRoute = (): RouteInput => ({ title: '', description: '', category: 'city', waypoints: [], country: '', region: '', city: '', budget_rub: null, tags: [] });
+const emptyRoute = (): RouteInput => ({ title: '', description: '', category: 'city', waypoints: [], country: '', region: '', city: '', budget_rub: null, tags: [], photo: null });
 type Theme = 'all' | 'long' | 'sea' | 'budget' | 'hot';
 const themes: Record<Theme, string> = { all: 'Все маршруты', long: 'Дальние поездки', sea: 'На море', budget: 'Самые дешёвые', hot: 'Горящие маршруты' };
 
 type Editor = { id?: number; data: RouteInput; status: 'draft' | 'published' };
 
 function distance(points: Waypoint[]) {
-  let length = 0;
-  for (let i = 1; i < points.length; i++) {
-    const a = points[i - 1], b = points[i];
-    const radians = (value: number) => value * Math.PI / 180;
-    const x = Math.sin(radians(b.latitude - a.latitude) / 2) ** 2 + Math.cos(radians(a.latitude)) * Math.cos(radians(b.latitude)) * Math.sin(radians(b.longitude - a.longitude) / 2) ** 2;
-    length += 12742 * Math.asin(Math.sqrt(Math.min(1, x)));
-  }
-  return length.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+  const length = points.slice(1).reduce((total, point, index) => total + distanceBetween(points[index], point), 0);
+  return length.toLocaleString('ru-RU', { maximumFractionDigits: length > 10 ? 0 : 1 });
+}
+function plural(count: number, forms: [string, string, string]) {
+  const last = count % 10, lastTwo = count % 100;
+  return count + ' ' + forms[lastTwo >= 11 && lastTwo <= 14 ? 2 : last === 1 ? 0 : last >= 2 && last <= 4 ? 1 : 2];
 }
 
 function matchesTheme(route: Route, theme: Theme) {
@@ -35,14 +34,10 @@ function matchesTheme(route: Route, theme: Theme) {
   }
 }
 
-function scrollSection(button: HTMLButtonElement, direction: number) {
-  const list = button.closest('.discovery-section')?.querySelector('.discovery-list');
-  if (list) list.scrollBy({ left: direction * list.clientWidth, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
-}
 
 function RoutePhoto({ route }: { route: Route }) {
   const image = route.category === 'hiking' ? 'hiking' : route.city === 'Париж' ? 'paris' : route.city === 'Казань' ? 'kazan' : route.tags.includes('nightlife') ? 'evening' : route.tags.includes('family') ? 'family' : 'city';
-  return <img className="card-photo" src={`/images/${image}.jpg`} alt="Иллюстрация к маршруту" onError={event => { if (!event.currentTarget.src.endsWith('/images/evening.jpg')) event.currentTarget.src = '/images/evening.jpg'; else event.currentTarget.style.visibility = 'hidden'; }} />;
+  return <img className="card-photo" src={route.photo || `/images/${image}.jpg`} alt="Иллюстрация к маршруту" onError={event => { if (!event.currentTarget.src.endsWith('/images/evening.jpg')) event.currentTarget.src = '/images/evening.jpg'; else event.currentTarget.style.visibility = 'hidden'; }} />;
 }
 
 export default function App() {
@@ -62,6 +57,7 @@ export default function App() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [mobileMap, setMobileMap] = useState(false);
@@ -112,20 +108,6 @@ export default function App() {
   }
   useEffect(() => { void load(); }, []);
   useEffect(() => { document.querySelector<HTMLLinkElement>('link[rel=icon]')?.setAttribute('href', seasonLogo(season)); }, [season]);
-  useEffect(() => {
-    function closePicker(event: PointerEvent) {
-      const picker = document.querySelector<HTMLDetailsElement>('.city-picker[open]');
-      if (picker && event.target instanceof Node && !picker.contains(event.target)) picker.open = false;
-    }
-    function onEscape(event: KeyboardEvent) {
-      const picker = document.querySelector<HTMLDetailsElement>('.city-picker[open]');
-      if (event.key === 'Escape' && picker) { picker.open = false; picker.querySelector('summary')?.focus(); }
-    }
-    document.addEventListener('pointerdown', closePicker);
-    document.addEventListener('keydown', onEscape);
-    return () => { document.removeEventListener('pointerdown', closePicker); document.removeEventListener('keydown', onEscape); };
-  }, []);
-
   function resetFilters() {
     setTheme('all'); setCategory('all'); setSearch(''); setCountry(''); setRegion(''); setCity(''); setBudget(''); setTagFilter([]);
   }
@@ -139,7 +121,7 @@ export default function App() {
     if (!user) { setAuthOpen(true); return; }
     setProfileOpen(false);
     setNotificationsOpen(false);
-    setEditor(route ? { id: route.id, data: { title: route.title, description: route.description, category: route.category, waypoints: route.waypoints.map(point => ({ ...point })), country: route.country ?? '', region: route.region ?? '', city: route.city ?? '', budget_rub: route.budget_rub ?? null, tags: route.tags ?? [] }, status: route.status } : { data: emptyRoute(), status: 'draft' });
+    setEditor(route ? { id: route.id, data: { title: route.title, description: route.description, category: route.category, waypoints: route.waypoints.map(point => ({ ...point })), country: route.country ?? '', region: route.region ?? '', city: route.city ?? '', budget_rub: route.budget_rub ?? null, tags: route.tags ?? [], photo: route.photo ?? null }, status: route.status } : { data: emptyRoute(), status: 'draft' });
     setError(''); setNotice(''); setMobileMap(false);
   }
   function changeData(data: Partial<RouteInput>) {
@@ -157,9 +139,30 @@ export default function App() {
     [waypoints[index], waypoints[index + delta]] = [waypoints[index + delta], waypoints[index]];
     changeData({ waypoints });
   }
+  async function uploadPhoto(file: File) {
+    setError(''); setPhotoBusy(true);
+    try {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 20 * 1024 * 1024) throw new Error('Выберите JPEG, PNG или WebP до 20 МБ.');
+      const bitmap = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('Не удалось обработать фото.');
+        context.fillStyle = '#ffffff'; context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const photo = canvas.toDataURL('image/jpeg', 0.78);
+        if (photo.length > 700000) throw new Error('Фото слишком большое. Выберите другое изображение.');
+        changeData({ photo });
+      } finally { bitmap.close(); }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось загрузить фото.'); }
+    finally { setPhotoBusy(false); }
+  }
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!editor || busy) return;
+    if (!editor || busy || photoBusy) return;
     setError('');
     const { data, id, status } = editor;
     if (!data.title.trim() || !data.waypoints.length || data.waypoints.some(p => !p.name.trim() || !Number.isFinite(p.latitude) || !Number.isFinite(p.longitude) || Math.abs(p.latitude) > 90 || Math.abs(p.longitude) > 180)) {
@@ -264,7 +267,7 @@ export default function App() {
     {notificationsOpen && user && <aside className="notification-panel"><h3>Запланированные поездки</h3>{savedRoutes.filter(route => route.planned_date && route.planned_date >= new Date().toISOString().slice(0, 10)).map(route => <p key={route.id}>{route.title} · {route.planned_date}</p>)}{!savedRoutes.some(route => route.planned_date && route.planned_date >= new Date().toISOString().slice(0, 10)) && <p>Пока нет предстоящих поездок.</p>}</aside>}
     <main>{profileOpen && user ? <Profile key={user.id} user={user} mine={mine} saved={savedRoutes} onUpdate={account => { setUser(account); void refresh(account).catch(reason => setError((reason as Error).message)); }} onNavigate={navigate} onLogout={async () => { await request('/auth/logout', 'POST'); setUser(null); setProfileOpen(false); setNotificationsOpen(false); navigate('catalog'); await refresh(null); }} /> : <>
       {!isDetail && !isCatalog && <div className="masthead"><div><h1>{editor ? editor.id ? 'Редактировать маршрут' : 'Новый маршрут' : tab === 'saved' ? 'Сохранённые маршруты' : user?.role === 'admin' ? 'Управление маршрутами' : 'Мои маршруты'}</h1><p>{editor ? 'Добавьте места и соберите свой маршрут.' : tab === 'saved' ? 'Избранные и запланированные путешествия.' : 'Управляйте опубликованными маршрутами и черновиками.'}</p></div>{isCollection && tab === 'mine' && <button className="primary" onClick={() => startEdit()}>＋ Новый маршрут</button>}</div>}
-      {isCatalog && <div className="explore-heading"><h1 aria-label="Исследуйте мир" className="explore-lettering"><span className="letter-word" aria-hidden="true"><span className="letter-ice">И</span><span className="letter-sun">с</span><span className="letter-leaf">с</span><span className="letter-branch">л</span><span className="letter-pink">е</span><span className="letter-stone">д</span><span className="letter-wave">у</span><span className="letter-snow">й</span><span className="letter-tower">т</span><span className="letter-sun">е</span></span>{" "}<span className="letter-word" aria-hidden="true"><span className="letter-mountain">м</span><span className="letter-wave">и</span><span className="letter-leaf">р</span></span></h1><p>Готовые маршруты от путешественников</p></div>}{isCatalog && <div className="catalog-toolbar"><div className="catalog-location"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 10-8 10S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><details className="city-picker"><summary aria-label="Город в каталоге"><span>{city || 'Все города'}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div className="city-options">{['', ...[...new Set(catalog.map(route => route.city).filter(Boolean))].sort()].map(value => <button key={value} type="button" aria-pressed={city === value} onClick={event => {setCity(value); setRegion(''); setCountry(''); event.currentTarget.closest('details')?.removeAttribute('open');}}>{value || 'Все города'}{city === value && <span aria-hidden="true">✓</span>}</button>)}</div></details></div><label className="search-label"><span>⌕</span><input aria-label="Поиск маршрутов" placeholder="Найти город или маршрут" value={search} onChange={event => setSearch(event.target.value)} onBlur={() => setPreferences(remember(undefined, search))} onKeyDown={event => { if (event.key === 'Enter') setPreferences(remember(undefined, search)); }} /></label><div className="catalog-switch" aria-label="Режим исследования"><button onClick={() => setMobileMap(false)} aria-pressed={!mobileMap} className={!mobileMap ? 'active' : ''}>Лента</button><button onClick={() => setMobileMap(true)} aria-pressed={mobileMap} className={mobileMap ? 'active' : ''}>Карта</button></div></div>}
+      {isCatalog && <div className="explore-heading"><h1>Исследуйте мир</h1><p>Готовые маршруты от путешественников</p></div>}{isCatalog && <div className="catalog-toolbar"><div className="catalog-location"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 10-8 10S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><GlassSelect compact label="Город в каталоге" value={city} options={[{ value: "", label: "Все города" }, ...[...new Set(catalog.map(route => route.city).filter(Boolean))].sort().map(value => ({ value, label: value }))]} onChange={value => { setCity(value); setRegion(""); setCountry(""); }} /></div><label className="search-label"><span>⌕</span><input aria-label="Поиск маршрутов" placeholder="Найти город или маршрут" value={search} onChange={event => setSearch(event.target.value)} onBlur={() => setPreferences(remember(undefined, search))} onKeyDown={event => { if (event.key === 'Enter') setPreferences(remember(undefined, search)); }} /></label></div>}
       {isCollection && <div className="collection-tabs chips">{options.map(option => <button key={option.value} className={collectionFilter === option.value ? 'active' : ''} onClick={() => setCollectionFilter(option.value)}>{option.title} ({option.count})</button>)}</div>}
       {editor && <div className="mobile-switch"><button onClick={() => setMobileMap(false)} className={!mobileMap ? 'active' : ''}>{editor ? 'Конструктор' : 'Лента'}</button><button onClick={() => setMobileMap(true)} className={mobileMap ? 'active' : ''}>Карта</button></div>}
       <div className={`workspace discovery-workspace ${editor ? 'editor-view' : isDetail ? 'detail-view' : isCollection ? 'collection-view' : 'catalog-view'} ${mobileMap ? 'show-map' : ''} ${isDetail ? 'show-detail' : ''}`}>
@@ -274,8 +277,8 @@ export default function App() {
           {editor ? <form onSubmit={save} className="editor">
             <div className="section-title"><h2>Маршрут</h2><button type="button" className="text-button" onClick={() => setEditor(null)}>Отмена</button></div>
             <label>Название<input required maxLength={120} value={editor.data.title} onChange={e => changeData({ title: e.target.value })} /></label>
-            <label>Категория<select value={editor.data.category} onChange={e => changeData({ category: e.target.value as Category })}>{Object.entries(categories).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
-            <label>Описание<textarea rows={3} value={editor.data.description} onChange={e => changeData({ description: e.target.value })} /></label>
+            <label>Категория<GlassSelect label="Категория" value={editor.data.category} options={Object.entries(categories).map(([value, label]) => ({ value, label }))} onChange={value => changeData({ category: value as Category })} /></label>
+            <label>Фото маршрута<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy || photoBusy} onChange={event => { const file = event.target.files?.[0]; if (file) void uploadPhoto(file); event.target.value = ""; }} /></label>{photoBusy && <p role="status">Обработка фото…</p>}{editor.data.photo && <div className="photo-preview"><img src={editor.data.photo} alt="Фото маршрута"/><button type="button" className="secondary" onClick={() => changeData({ photo: null })}>Удалить фото</button></div>}<label>Описание<textarea rows={3} value={editor.data.description} onChange={e => changeData({ description: e.target.value })} /></label>
             <div className="location-editor"><label>Страна<input value={editor.data.country} onChange={e => changeData({ country: e.target.value })} /></label><label>Регион<input value={editor.data.region} onChange={e => changeData({ region: e.target.value })} /></label><label>Город<input value={editor.data.city} onChange={e => changeData({ city: e.target.value })} /></label></div>
             <label>Бюджет на человека, ₽<input type="number" min="0" step="1" value={editor.data.budget_rub ?? ''} onChange={e => changeData({ budget_rub: e.target.value === '' ? null : e.target.valueAsNumber })} placeholder="Не указан" /></label>
             <h3>Интересы</h3><div className="chips editor-tags">{Object.entries(tags).map(([key, label]) => <button type="button" className={editor.data.tags.includes(key) ? 'active' : ''} key={key} onClick={() => changeData({ tags: editor.data.tags.includes(key) ? editor.data.tags.filter(tag => tag !== key) : [...editor.data.tags, key] })}>{label}</button>)}</div>
@@ -288,38 +291,38 @@ export default function App() {
               <label>Заметка<input value={point.note} onChange={e => updatePoint(index, { note: e.target.value })} /></label>
               <div className="point-actions"><button type="button" disabled={!index} onClick={() => movePoint(index, -1)} aria-label="Поднять точку">↑</button><button type="button" disabled={index === editor.data.waypoints.length - 1} onClick={() => movePoint(index, 1)} aria-label="Опустить точку">↓</button><button type="button" onClick={() => changeData({ waypoints: editor.data.waypoints.filter((_, i) => i !== index) })}>Удалить</button></div>
             </fieldset>)}
-            <button type="submit" className="primary wide" disabled={busy}>{busy ? 'Сохранение…' : 'Сохранить маршрут'}</button>
+            <button type="submit" className="primary wide" disabled={busy || photoBusy}>{busy ? 'Сохранение…' : 'Сохранить маршрут'}</button>
           </form> : <>
             {!isDetail && <><div className="filters">{isCatalog ? null : <label className="search-label"><span>⌕</span><input aria-label="Поиск маршрутов" placeholder="Город, место или интерес" value={search} onChange={event => setSearch(event.target.value)} /></label>}
-              {isCatalog && <div className="theme-tabs" aria-label="Подборки путешествий">{Object.entries(themes).map(([key,title]) => <button key={key} aria-pressed={theme === key} className={theme === key ? 'active' : ''} onClick={() => setTheme(key as Theme)}><span aria-hidden="true">{({ all: '◉', long: '↗', sea: '≈', budget: '₽', hot: '♨' } as Record<string, string>)[key]}</span>{title}</button>)}</div>}{(!isCatalog || filtersOpen) && <div className="chips type-chips"><button className={category === 'all' ? 'active' : ''} onClick={() => setCategory('all')}>Все</button>{Object.entries(categories).map(([key, name]) => <button key={key} className={category === key ? 'active' : ''} onClick={() => { setCategory(key as Category); setPreferences(remember(key)); }}>{name}</button>)}</div>}
+              {isCatalog && <div className="theme-tabs" aria-label="Подборки путешествий">{Object.entries(themes).map(([key,title]) => <button key={key} aria-pressed={theme === key} className={theme === key ? 'active' : ''} onClick={() => setTheme(key as Theme)}><Icon name={key as Theme}/>{title}</button>)}</div>}{(!isCatalog || filtersOpen) && <div className="chips type-chips"><button className={category === 'all' ? 'active' : ''} onClick={() => setCategory('all')}>Все</button>{Object.entries(categories).map(([key, name]) => <button key={key} className={category === key ? 'active' : ''} onClick={() => { setCategory(key as Category); setPreferences(remember(key)); }}>{name}</button>)}</div>}
               <div className="discovery-sort">
-                {tab === 'catalog' && <label className="sort-control"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/></svg><select aria-label="Сортировка" value={sort} onChange={event => { const next = event.target.value as typeof sort; if (next === 'nearby' && !location) locate(); else setSort(next); }}><option value="recommended">По рекомендациям</option><option value="rating">По рейтингу</option><option value="popular">Популярные</option><option value="nearby">Рядом со мной</option></select></label>}
+                {tab === 'catalog' && <label className="sort-control"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/></svg><GlassSelect compact label="Сортировка" value={sort} options={[{ value: "recommended", label: "По рекомендациям" }, { value: "rating", label: "По рейтингу" }, { value: "popular", label: "Популярные" }, { value: "nearby", label: "Рядом со мной" }]} onChange={value => { const next = value as typeof sort; if (next === "nearby" && !location) locate(); else setSort(next); }} /></label>}
                 <button className="secondary filter-toggle" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="var(--bg-surface)"/><circle cx="15" cy="17" r="2.5" fill="var(--bg-surface)"/></svg>Фильтры</button>
               </div>
               {geoMessage && <p className="hint" role="status">{geoMessage}</p>}
               {filtersOpen && <div className="filter-extra">
-                <label>Страна<select value={country} onChange={e => { setCountry(e.target.value); setRegion(''); setCity(''); }}><option value="">Любая</option>{[...new Set(filterRoutes.map(route => route.country).filter(Boolean))].sort().map(value => <option key={value}>{value}</option>)}</select></label>
-                <label>Регион<select value={region} onChange={e => { setRegion(e.target.value); setCity(''); }}><option value="">Любой</option>{[...new Set(filterRoutes.filter(route => !country || route.country === country).map(route => route.region).filter(Boolean))].sort().map(value => <option key={value}>{value}</option>)}</select></label>
-                <label>Город<select value={city} onChange={e => setCity(e.target.value)}><option value="">Любой</option>{[...new Set(filterRoutes.filter(route => (!country || route.country === country) && (!region || route.region === region)).map(route => route.city).filter(Boolean))].sort().map(value => <option key={value}>{value}</option>)}</select></label>
-                <div className="budget-fields"><label>Бюджет до<input type="number" min="0" value={budget} onChange={e => setBudget(e.target.value)} placeholder="Любой" /></label><label>Валюта<select value={currency} onChange={e => setCurrency(e.target.value as Currency)}>{Object.keys(rates).map(value => <option key={value}>{value}</option>)}</select></label></div>
+                <label>Страна<GlassSelect label="Страна" value={country} options={[{ value: "", label: "Любая" }, ...[...new Set(filterRoutes.map(route => route.country).filter(Boolean))].sort().map(value => ({ value, label: value }))]} onChange={value => { setCountry(value); setRegion(""); setCity(""); }} /></label>
+                <label>Регион<GlassSelect label="Регион" value={region} options={[{ value: "", label: "Все регионы" }, ...[...new Set(filterRoutes.filter(route => !country || route.country === country).map(route => route.region).filter(Boolean))].sort().map(value => ({ value, label: value }))]} onChange={value => { setRegion(value); setCity(""); }} /></label>
+                <label>Город<GlassSelect label="Город" value={city} options={[{ value: "", label: "Все города" }, ...[...new Set(filterRoutes.filter(route => (!country || route.country === country) && (!region || route.region === region)).map(route => route.city).filter(Boolean))].sort().map(value => ({ value, label: value }))]} onChange={setCity} /></label>
+                <div className="budget-fields"><label>Бюджет до<input type="number" min="0" value={budget} onChange={e => setBudget(e.target.value)} placeholder="Любой" /></label><label>Валюта<GlassSelect label="Валюта" value={currency} options={Object.keys(rates).map(value => ({ value, label: value }))} onChange={value => setCurrency(value as Currency)} /></label></div>
                 <small className="hint">Демонстрационные курсы: 1 EUR = 100 ₽, 1 USD = 90 ₽.</small>
                 <div className="chips tag-filters">{Object.entries(tags).map(([key, label]) => <button type="button" key={key} className={tagFilter.includes(key) ? 'active' : ''} onClick={() => setTagFilter(old => old.includes(key) ? old.filter(tag => tag !== key) : [...old, key])}>{label}</button>)}</div>
                 <button className="text-button" onClick={resetFilters}>Сбросить фильтры</button>
               </div>}
             </div>
-            {loading ? <p className="empty" role="status">Загружаем маршруты…</p> : routes.length === 0 && !showDiscoverSections ? <p className="empty">{theme === 'hot' ? 'Партнёрские акции пока недоступны.' : 'Маршруты не найдены.'}</p> :
-              <div className={showDiscoverSections ? 'discovery-sections' : 'route-results'}>{sections.map(section => <section key={section.id} className={showDiscoverSections ? 'discovery-section' : ''}>{showDiscoverSections && <div className="section-heading"><h2>{section.title}</h2><div className="section-actions">{section.id !== 'recommended' && <button className="text-button" onClick={() => {setTheme(section.id as Theme); window.scrollTo({top:0, behavior:'auto'});}}>Смотреть все ↗</button>}{section.items.length > 1 && <><button className="carousel-arrow" aria-label="Предыдущие маршруты" onClick={event => scrollSection(event.currentTarget, -1)}>‹</button><button className="carousel-arrow" aria-label="Следующие маршруты" onClick={event => scrollSection(event.currentTarget, 1)}>›</button></>}</div></div>}{!section.items.length ? <p className="section-empty">{section.id === 'hot' ? 'Здесь появятся маршруты с действующими предложениями партнёров.' : 'В этой подборке пока нет маршрутов.'}</p> : <div className={`route-list discovery-list ${isCollection ? 'collection-grid' : ''}`}>{section.items.map(route => <article key={route.id} className={'discovery-card ' + (isCatalog && mobileMap && selected?.id === route.id ? 'selected' : '')}>
+            {loading ? <p className="empty" role="status">Загружаем маршруты…</p> : routes.length === 0 && !showDiscoverSections ? <div className="empty collection-empty">{theme === "hot" ? <p>Партнёрские акции пока недоступны.</p> : isCollection && filterRoutes.length === 0 ? <><p>{tab === "saved" ? "Здесь появятся маршруты, которые вы сохраните." : "Здесь появятся созданные вами маршруты."}</p><button className="secondary" onClick={() => tab === "saved" ? navigate("catalog") : startEdit()}>{tab === "saved" ? "Исследовать маршруты" : "Создать маршрут"}</button></> : <><p>Нет маршрутов по выбранным условиям.</p><button className="secondary" onClick={() => { resetFilters(); setCollectionFilter("all"); }}>Сбросить фильтры</button></>}</div> :
+              <div className={showDiscoverSections ? 'discovery-sections' : 'route-results'}>{sections.map(section => <section key={section.id} className={showDiscoverSections ? 'discovery-section' : ''}>{showDiscoverSections && <div className="section-heading"><h2>{section.title}</h2><div className="section-actions">{section.id !== 'recommended' && <button className="text-button" onClick={() => {setTheme(section.id as Theme); window.scrollTo({top:0, behavior:'auto'});}}>Смотреть все ↗</button>}</div></div>}{!section.items.length ? <p className="section-empty">{section.id === 'hot' ? 'Здесь появятся маршруты с действующими предложениями партнёров.' : 'В этой подборке пока нет маршрутов.'}</p> : <div className={`route-list discovery-list ${isCollection ? 'collection-grid' : ''}`}>{section.items.map(route => <article key={route.id} className={'discovery-card ' + (isCatalog && mobileMap && selected?.id === route.id ? 'selected' : '')}>
                 <div className="card-media"><RoutePhoto route={route} />{isCollection && tab === 'saved' && <span className="card-badge">{route.planned_date ? `Запланировано: ${route.planned_date}` : 'Избранное'}</span>}{isCollection && tab === 'mine' && <span className={`card-badge ${route.status}`}>{route.status === 'published' ? 'Опубликовано' : 'Черновик'}</span>}</div>
                 <div className="card-copy"><button className="card-open" onClick={() => chooseRoute(route)}>
                   <strong>{route.title}</strong><span className="route-category">{(isCatalog ? [route.city, route.country] : [route.city, route.region, route.country]).filter(Boolean).join(' · ') || categories[route.category]}</span>{!isCatalog && <span className="card-description">{route.description}</span>}
-                  {!isCatalog && <span className="route-author">{route.author_name}</span>}<span className="route-meta">{route.waypoints.length} точек · {distance(route.waypoints)} км по прямой</span>
+                  {!isCatalog && <span className="route-author">{route.author_name}</span>}<span className="route-meta">{plural(route.waypoints.length, ["точка", "точки", "точек"])} · ≈ {distance(route.waypoints)} км</span>
                   {!isCatalog && <span className="card-tags">{route.tags?.slice(0, 3).map(tag => <span key={tag}>{tags[tag] ?? tag}</span>)}</span>}
                   {route.planned_date && <span className="route-meta">Запланировано на {route.planned_date}</span>}
                 </button>
-                <div className="card-bottom"><span className="card-rating">★ {route.rating == null ? '—' : route.rating.toFixed(1)} {!isCatalog && <small>({route.rating_count ?? 0}) · {route.popularity ?? 0} просмотров</small>}</span><strong>{budgetLabel(route.budget_rub, currency)}</strong></div>
+                <div className="card-bottom"><span className="card-rating">{route.rating == null ? 'Без оценок' : '★ ' + route.rating.toFixed(1)} {!isCatalog && <small>({route.rating_count ?? 0}) · {plural(route.popularity ?? 0, ["просмотр", "просмотра", "просмотров"])}</small>}</span><strong>{budgetLabel(route.budget_rub, currency)}</strong></div>
                 <div className="card-actions">{tab === 'mine' ? <><button className="secondary" onClick={() => startEdit(route)}>{route.status === 'draft' ? 'Продолжить' : 'Редактировать'}</button><button className="secondary" disabled={busy} onClick={() => void removeRoute(route)}>Удалить</button></> : route.status === 'published' && <button className={'save-icon ' + (route.saved ? 'is-saved' : '')} disabled={busy} aria-label={route.saved ? 'Удалить из сохранённых' : 'Сохранить маршрут'} onClick={() => void saveFavorite(route, !route.saved)}>{route.saved ? '♥' : '♡'}</button>}<button className="primary card-open-action" onClick={() => chooseRoute(route)}>Открыть маршрут <span aria-hidden="true">↗</span></button></div></div>
               </article>)}</div>}</section>)}</div>}</>}
-            {isDetail && selected && <article className="detail"><button className="text-button back-to-list" onClick={backToList}>← К маршрутам</button><div className="eyebrow">{categories[selected.category]} · {selected.author_name}</div><h2>{selected.title}</h2><p>{selected.description || 'Описание отсутствует.'}</p><div className="stats"><div><strong>{selected.waypoints.length}</strong><span>Точек</span></div><div><strong>{distance(selected.waypoints)} км</strong><span>По прямой</span></div><div><strong>{budgetLabel(selected.budget_rub, currency)}</strong><span>Бюджет</span></div></div>
+            {isDetail && selected && <article className="detail"><button className="text-button back-to-list" onClick={backToList}>← К маршрутам</button><div className="eyebrow">{categories[selected.category]} · {selected.author_name}</div><h2>{selected.title}</h2><p>{selected.description || 'Описание отсутствует.'}</p><div className="stats"><div><strong>{selected.waypoints.length}</strong><span>Точек</span></div><div><strong>{distance(selected.waypoints)} км</strong><span>Ориентировочно</span></div><div><strong>{budgetLabel(selected.budget_rub, currency)}</strong><span>Бюджет</span></div></div>
               <button className="primary wide route-build-action" disabled={selected.waypoints.length < 2 || selected.waypoints.length > 10} onClick={() => { setBuildSignal(value => value + 1); document.querySelector('.map-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }}>Построить маршрут</button>
               {selected.status === 'published' && <div className="detail-social">
                 <button className="secondary" disabled={busy} onClick={() => void saveFavorite(selected, !selected.saved)}>{selected.saved ? '♥ Сохранён' : '♡ Сохранить'}</button>
@@ -332,8 +335,8 @@ export default function App() {
             </article>}
           </>}
         </aside>
-        {!isCollection && (!isCatalog || mobileMap) && <Map key={editor ? `editor-${editor.id ?? 'new'}` : `route-${selected?.id ?? 'none'}`} points={points} defaultMode={(editor?.data.category ?? selected?.category) === 'road' ? 'car' : 'pedestrian'} onAdd={editor ? addPoint : undefined} buildSignal={buildSignal} />}
-        {isCatalog && selected && <div className="route-sheet"><strong>{selected.title}</strong><span className="route-meta">★ {selected.rating ?? '—'} · {distance(selected.waypoints)} км по прямой · {budgetLabel(selected.budget_rub, currency)}</span><p>{selected.description}</p><button className="primary wide" onClick={() => chooseRoute(selected)}>Открыть маршрут</button></div>}
+        {!isCollection && !isCatalog && <Map key={editor ? `editor-${editor.id ?? 'new'}` : `route-${selected?.id ?? 'none'}`} points={points} defaultMode={(editor?.data.category ?? selected?.category) === 'road' ? 'car' : 'pedestrian'} onAdd={editor ? addPoint : undefined} buildSignal={buildSignal} />}
+
       </div>
       <footer>TripBuild · <a href="/images/credits.html" target="_blank" rel="noopener noreferrer">Авторы фотографий</a> <span>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a></span></footer>
     </>}</main>
