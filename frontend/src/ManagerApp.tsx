@@ -1,5 +1,6 @@
-﻿import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import './manager.css';
+import { currentSeason, seasonLogo } from './SeasonalIntro';
 
 type Telegram = { initData: string; ready: () => void; expand: () => void };
 type Tour = { request_id: string; destination: string; brief: string; manager: string | null; manager_id: number | null; closed: boolean; updated_at?: string };
@@ -102,7 +103,7 @@ export default function ManagerApp() {
   function send(event: FormEvent) { event.preventDefault(); if (draft.trim() && detail?.manager && !detail.closed) void act('message'); }
   const visible = tours.filter(tour => status(tour) === filter);
   return <main className="manager-app">
-    <header className="manager-header"><div className="manager-brand">TripBuild</div><div><h1>Заявки на туры</h1><p>Рабочее место организатора</p></div><a href="/">На сайт</a></header>
+    <header className="manager-header"><div className="manager-brand"><img src={seasonLogo(currentSeason())} alt=""/><span>TripBuild</span></div><div><h1>Заявки на туры</h1><p>Рабочее место организатора</p></div><a href="/">На сайт</a></header>
     <div className={'manager-workspace ' + (mobileThread ? 'show-thread' : '')}>
       <aside className="manager-inbox">
         <h2>Входящие</h2>

@@ -11,7 +11,7 @@ type Mode = 'car' | 'pedestrian';
 const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const attribution = '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>';
 const emptyGeometry = { type: 'FeatureCollection', features: [] } as const;
-const routeColor = '#E05A47';
+const routeColor = '#FF9653';
 maplibregl.setWorkerUrl(workerUrl);
 
 export default function Map({ points, defaultMode, onAdd, buildSignal = 0 }: { points: Waypoint[]; defaultMode: Mode; onAdd?: (latitude: number, longitude: number) => void; buildSignal?: number }) {
