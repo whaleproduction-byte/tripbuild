@@ -718,15 +718,15 @@ body:has(.catalog-view:not(.show-map))::before { background: linear-gradient(180
 @media (max-width:650px) { .topbar.adventure-nav { background: #19251ec9; backdrop-filter: none; } .catalog-toolbar .catalog-location { min-width: 0; } }
 /* Seasonal mark sequence, once per browser session. */
 .season-intro { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 40%,#385344,#101a16 72%); animation: intro-out 3000ms ease-in-out both; cursor: pointer; }
-.season-intro-stage { position: relative; display: grid; place-items: center; width: min(320px,80vw); height: 210px; }
-.season-intro-logo { position: absolute; width: 126px; height: 96px; top: 31px; opacity: 0; animation: season-flight 680ms cubic-bezier(.2,0,0,1) both; }
+.season-intro-stage { position: relative; display: grid; place-items: center; width: min(340px,88vw); height: 260px; }
+.season-intro-logo { position: absolute; width: min(210px,65vw); height: 158px; top: 28px; opacity: 0; animation: season-flight 680ms cubic-bezier(.2,0,0,1) both; }
 .season-step-0 { animation-delay: 0ms; }
 .season-step-1 { animation-delay: 560ms; }
 .season-step-2 { animation-delay: 1120ms; }
 .season-step-3 { animation: season-settle 1200ms cubic-bezier(.2,0,0,1) 1680ms both; }
-.season-intro-wordmark { position: absolute; top: 143px; font-family: "Plus Jakarta Sans", Inter, sans-serif; font-size: 30px; letter-spacing: -.03em; font-weight: 700; opacity: 0; animation: season-wordmark 500ms ease-out 1920ms both; }
-@keyframes season-flight { 0% { opacity: 0; transform: translate(-36px,14px) scale(.8) rotate(-8deg); } 25%,65% { opacity: 1; transform: translate(0,0) scale(1) rotate(0); } 100% { opacity: 0; transform: translate(36px,-12px) scale(.92) rotate(6deg); } }
-@keyframes season-settle { 0% { opacity: 0; transform: translateY(14px) scale(.85); } 30%,100% { opacity: 1; transform: translateY(0) scale(1); } }
+.season-intro-wordmark { position: absolute; top: 192px; font-family: "Plus Jakarta Sans", Inter, sans-serif; font-size: 30px; letter-spacing: -.03em; font-weight: 700; opacity: 0; animation: season-wordmark 500ms ease-out 1920ms both; }
+@keyframes season-flight { 0% { opacity: 0; transform: translate(-24px,8px) scale(.94) rotate(-4deg); } 25%,75% { opacity: 1; transform: translate(0,0) scale(1) rotate(0); } 100% { opacity: 0; transform: translate(24px,-8px) scale(.97) rotate(4deg); } }
+@keyframes season-settle { 0% { opacity: 0; transform: translateY(8px) scale(.94); } 30%,100% { opacity: 1; transform: translateY(0) scale(1); } }
 @keyframes season-wordmark { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes intro-out { 0%,82% { opacity: 1; } 100% { opacity: 0; pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) { .season-intro { display: none; } }
@@ -819,4 +819,54 @@ body:has(.catalog-view:not(.show-map))::before { background: linear-gradient(180
   .auth-form input, .editor input, .editor textarea, .editor select, .tour-composer textarea { font-size: 16px; }
   .profile-actions > button { width: 100%; }
   .detail-view .sidebar, .editor { border-radius: 20px; }
+}
+/* Shared account and concierge surfaces mirror the discovery navigation. */
+.auth-dialog, .tour-chat { background: linear-gradient(155deg,#2c3b34,#192720 80%); border-color: #ffffff25; box-shadow: 0 18px 48px #00000055; }
+.auth-brand, .tour-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.auth-brand img, .tour-brand img { width: 43px; height: 34px; object-fit: contain; flex: none; }
+.auth-header h2, .auth-dialog h2, .tour-chat-header h2 { font-family: "Manrope", "Golos Text", sans-serif; font-size: 19px; font-weight: 700; color: #f5f3ec; text-shadow: none; letter-spacing: -.025em; }
+.auth-header .icon-button, .tour-chat-header .icon-button { border-radius: 50%; min-width: 40px; min-height: 40px; color: #c5d2c8; background: #ffffff0b; flex: none; }
+.auth-tabs { border-radius: 18px; background: #ffffff08; }
+.auth-tabs button { border-radius: 13px; min-height: 44px; }
+.auth-tabs button.active { background: #ffb07820; color: #ffcdac; }
+.auth-form input, .tour-composer textarea { border-color: #ffffff28; background: #14211b; border-radius: 15px; }
+.auth-form .primary, .tour-composer .primary { border-radius: 15px; min-height: 44px; background: #ffad79; color: #21170f; }
+.auth-form .primary:disabled, .tour-composer .primary:disabled { background: #ffb07825; color: #e0b99b; opacity: 1; cursor: not-allowed; }
+.auth-dialog :is(button,input):focus-visible, .tour-chat :is(button,textarea):focus-visible, .tour-launcher:focus-visible { outline: 2px solid #ffc298; outline-offset: 3px; }
+.auth-form input:focus, .tour-composer textarea:focus { outline: none; border-color: #ffb078a0; box-shadow: 0 0 0 3px #ffb07822; }
+.auth-form input:focus-visible, .tour-composer textarea:focus-visible { outline: none; }
+.tour-chat-header { align-items: center; background: #ffffff06; padding: 14px 16px; }
+.tour-chat-header h2 { margin: 0 0 3px; }
+.tour-chat-header p { color: #b6c6bb; }
+.tour-chat-history { padding: 14px 16px; }
+.tour-message { font-size: 14px; line-height: 1.55; max-width: 94%; padding: 13px 15px; border-radius: 18px; }
+.tour-message.assistant { border: 1px solid #ffffff15; background: #ffffff0c; border-bottom-left-radius: 5px; }
+.tour-message.user { border: 1px solid #ffb07835; background: #ffb07819; color: #f5f3ec; border-bottom-right-radius: 5px; }
+.tour-composer { padding: 14px 16px; background: #101b1555; }
+.tour-composer textarea::placeholder { color: #a8b8ac; opacity: 1; }
+.tour-composer-actions .text-button { min-height: 44px; padding: 8px 12px; border: 1px solid #ffffff20; border-radius: 14px; text-decoration: none; color: #ffcdac; background: #ffffff08; }
+.tour-composer-actions .text-button:hover { background: #ffffff14; }
+.tour-launcher { background: #ffad79; color: #21170f; border: 1px solid #ffd1aa; box-shadow: 0 6px 24px #00000035; min-height: 48px; }
+@media (max-width: 650px) {
+  .auth-header h2, .tour-chat-header h2 { font-size: 17px; }
+  .auth-brand img, .tour-brand img { width: 36px; }
+  .tour-chat { max-height: min(620px, calc(100dvh - 153px)); }
+  .tour-composer textarea { font-size: 16px; }
+  .tour-composer-actions button { min-width: 0; white-space: normal; }
+}
+/* Frosted glass keeps the photographic catalog visible behind the concierge. */
+.tour-chat, .auth-dialog {
+  background: linear-gradient(145deg, #33443b9e, #182820b8);
+  backdrop-filter: blur(20px) saturate(115%);
+  border-color: #e6f4e839;
+  box-shadow: inset 0 1px 0 #ffffff17, 0 18px 48px #00000045;
+}
+.tour-chat-header, .tour-composer { background: #e3f0e10a; border-color: #ffffff20; }
+.tour-message.assistant { background: #15241d65; border-color: #e6f4e81c; }
+.tour-message.user { background: #ffb07825; }
+.auth-form input, .tour-composer textarea { background: #101f1855; border-color: #ffffff30; }
+.auth-form input:focus, .tour-composer textarea:focus { border-color: #ffc29899; box-shadow: 0 0 0 2px #ffc29815; }
+.auth-backdrop { background: #07120e65; }
+@supports not (backdrop-filter: blur(1px)) {
+  .tour-chat, .auth-dialog { background: #23352de8; }
 }

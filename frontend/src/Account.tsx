@@ -1,5 +1,6 @@
-﻿import { useState, useEffect, type FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { request, type User, type Route } from './api';
+import { currentSeason, seasonLogo } from './SeasonalIntro';
 
 export function Icon({ name }: { name: 'home' | 'bookmark' | 'plus' | 'users' | 'bell' | 'user' }) {
   const paths = { home: <><path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/></>, bookmark: <path d="M6 3h12v18l-6-4-6 4z"/>, plus: <><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></>, users: <><circle cx="10" cy="8" r="3"/><path d="M3 20v-2a7 7 0 0 1 14 0v2M17 5a3 3 0 0 1 0 6M21 20v-2a6 6 0 0 0-3-5"/></>, bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>, user: <><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></> };
@@ -25,7 +26,7 @@ export function AuthDialog({ onClose, onSuccess }: { onClose: () => void; onSucc
     finally { setBusy(false); }
   }
   return <div className="auth-backdrop"><section role="dialog" aria-modal="true" aria-labelledby="auth-title" className="auth-dialog">
-    <div className="auth-header"><h2 id="auth-title">{register ? 'Создать аккаунт' : 'Войти в TripBuild'}</h2><button className="icon-button" type="button" aria-label="Закрыть" onClick={onClose}>×</button></div>
+    <div className="auth-header"><div className="auth-brand"><img src={seasonLogo(currentSeason())} alt=""/><h2 id="auth-title">{register ? 'Создать аккаунт' : 'Войти в TripBuild'}</h2></div><button className="icon-button" type="button" aria-label="Закрыть" onClick={onClose}>×</button></div>
     <div className="auth-tabs"><button type="button" className={!register ? 'active' : ''} onClick={() => {setRegister(false); setError('');}}>Вход</button><button type="button" className={register ? 'active' : ''} onClick={() => {setRegister(true); setError('');}}>Регистрация</button></div>
     <form className="auth-form" onSubmit={submit}>
       {register && <label>Имя<input value={name} onChange={event => setName(event.target.value)} required maxLength={100} autoComplete="name" /></label>}

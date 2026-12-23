@@ -30,7 +30,8 @@ export function SeasonalIntro({ season }: { season: Season }) {
     return () => { window.clearTimeout(timer); window.removeEventListener('keydown', close); };
   }, [visible]);
   if (!visible) return null;
-  const sequence = [...seasons.filter(value => value !== season), season];
+  const seasonIndex = seasons.indexOf(season);
+  const sequence = [...seasons.slice(seasonIndex + 1), ...seasons.slice(0, seasonIndex + 1)];
   return <div className="season-intro" aria-hidden="true" onClick={() => setVisible(false)}>
     <div className="season-intro-stage">
       {sequence.map((value, index) => <img className={`season-intro-logo season-step-${index}`} key={value} src={seasonLogo(value)} alt="" />)}

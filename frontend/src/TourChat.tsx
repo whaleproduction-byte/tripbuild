@@ -1,5 +1,6 @@
-﻿import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { request } from './api';
+import { currentSeason, seasonLogo } from './SeasonalIntro';
 
 type Message = { role: 'user' | 'assistant'; content: string };
 type Thread = { manager: string | null; closed: boolean; messages: { id: number; role: 'user' | 'manager'; content: string }[] };
@@ -140,11 +141,11 @@ export default function TourChat() {
     </button>
     {open && <section id="tour-chat" className="tour-chat" role="dialog" aria-modal="false" aria-labelledby="tour-title" onKeyDown={event => { if (event.key === 'Escape') close(); }}>
       <header className="tour-chat-header">
-        <div><h2 id="tour-title">Маршрут специально для вас</h2><p>Помощник TripBuild</p></div>
+        <div className="tour-brand"><img src={seasonLogo(currentSeason())} alt=""/><div><h2 id="tour-title">Подберём маршрут</h2><p>Помощник TripBuild</p></div></div>
         <button type="button" className="icon-button" aria-label="Закрыть чат" onClick={close}>✕</button>
       </header>
       <div className="tour-chat-history" role="log" aria-live="polite">
-        <p className="tour-message assistant">Не нашли подходящий маршрут? Давайте разработаем его вместе! Расскажите, куда хотите отправиться, на сколько дней, с кем путешествуете и какой у вас бюджет. Помогу собрать пожелания для индивидуального тура. Когда информации будет достаточно, заявка автоматически отправится организатору, а к чату подключится специалист.</p>
+        <p className="tour-message assistant">Привет! Давайте соберём путешествие под ваши пожелания. Куда хотите отправиться, на сколько дней и с кем? Расскажите также о бюджете. Когда бриф будет готов, автоматически передам его организатору, и специалист подключится к чату.</p>
         {messages.map((message, index) => <p key={index} className={'tour-message ' + message.role}>{message.content}</p>)}
         {result?.ready && result.brief && <div className="tour-brief"><strong>Ваши пожелания к туру</strong><p>{result.brief}</p></div>}
         {result?.submitted && <div className="tour-handoff"><p className="tour-success" role="status">Заявка сохранена для организатора.</p><p className="tour-thread-status" role="status">{thread?.closed ? 'Заявка завершена менеджером' + (thread.manager ? ' · ' + thread.manager : '') : thread?.manager ? 'На связи: ' + thread.manager : 'Ожидаем подключения менеджера…'}</p>{thread?.messages.map(message => <p key={message.id} className={'tour-message ' + (message.role === 'manager' ? 'assistant' : 'user')}><strong className="tour-message-author">{message.role === 'manager' ? thread.manager || 'Менеджер' : 'Вы'}</strong>{message.content}</p>)}{threadError && <p role="alert" className="tour-thread-status">{threadError}</p>}</div>}
