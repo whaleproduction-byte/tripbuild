@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { request, type Route, type RouteComment, type User } from './api';
 import { preparePhoto } from './photos';
 import GlassSelect from './GlassSelect';
+import { AuthorStar } from './Account';
 
 export const moderationLabels: Record<Route['moderation_status'], string> = {
   draft: 'Черновик', pending: 'На проверке', approved: 'Опубликовано', rejected: 'На доработке',
@@ -55,7 +56,7 @@ export function OrganizationTariffs() {
   </section>;
 }
 
-export function RouteComments({ route, user, onSignIn }: { route: Route; user: User | null; onSignIn: () => void }) {
+export function RouteComments({ route, user, onSignIn, onOpenAuthor }: { route: Route; user: User | null; onSignIn: () => void; onOpenAuthor: (authorId: number) => void }) {
   const [comments, setComments] = useState<RouteComment[]>([]);
   const [message, setMessage] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
@@ -109,7 +110,7 @@ export function RouteComments({ route, user, onSignIn }: { route: Route; user: U
     {error && <p className="error" role="alert">{error}</p>}
     {loading && <p role="status">Загрузка комментариев…</p>}
     {!loading && !comments.length && <p className="hint">Комментариев пока нет.</p>}
-    {comments.map(comment => <article className="route-comment" key={comment.id}><header><strong>{comment.author_name}</strong><small>{new Date(comment.created_at.replace(' ', 'T') + 'Z').toLocaleDateString('ru-RU')}</small></header><p>{comment.text}</p><div className="comment-photos">{comment.photos.map((photo, index) => <img loading="lazy" src={photo} key={index} alt={`Фото из путешествия ${index + 1}`}/>)}</div>{(user?.role === 'admin' || user?.id === comment.user_id) && <button className="text-button" disabled={busy} onClick={() => void remove(comment)}>Удалить комментарий</button>}</article>)}
+    {comments.map(comment => <article className="route-comment" key={comment.id}><header><button type="button" className="comment-author route-author-link" onClick={() => onOpenAuthor(comment.user_id)}>{comment.author_avatar && <img src={comment.author_avatar} alt=""/>}<span>{comment.author_name}{comment.author_starred && <AuthorStar/>}</span></button><small>{new Date(comment.created_at.replace(' ', 'T') + 'Z').toLocaleDateString('ru-RU')}</small></header><p>{comment.text}</p><div className="comment-photos">{comment.photos.map((photo, index) => <img loading="lazy" src={photo} key={index} alt={`Фото из путешествия ${index + 1}`}/>)}</div>{(user?.role === 'admin' || user?.id === comment.user_id) && <button className="text-button" disabled={busy} onClick={() => void remove(comment)}>Удалить комментарий</button>}</article>)}
     {more && <button className="secondary" disabled={loading} onClick={() => void load(true)}>Ещё комментарии</button>}
   </section>;
 }

@@ -20,7 +20,7 @@ from .routing import router as routing_router
 from .tour_chat import router as tour_chat_router
 from .manager import router as manager_router
 from .tour_thread import router as tour_thread_router, initialize as initialize_tour_threads, poll as poll_tour_threads, settings as tour_thread_settings
-from .auth import router as auth_router, initialize_auth, optional_id, required_id, public_user, User
+from .auth import router as auth_router, initialize_auth, optional_id, required_id, public_user, public_profile, User, PublicProfile
 
 Category = Literal['city', 'hiking', 'road']
 Status = Literal['draft', 'published']
@@ -101,6 +101,11 @@ class Route(RouteInput):
     id: int
     owner_id: int
     author_name: str
+    author_username: str = ''
+    author_avatar: str | None = None
+    author_starred: bool = False
+    like_count: int = 0
+    my_liked: bool = False
     source_route_id: int | None
     rating: float | None = None
     rating_count: int = 0
@@ -108,6 +113,28 @@ class Route(RouteInput):
     popularity: int = 0
     saved: bool = False
     planned_date: date | None = None
+
+
+class FollowInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    following: bool
+
+
+class LikeInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    liked: bool
+
+
+class AdminUserPatch(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    email_verified: bool | None = None
+    starred: bool | None = None
+
+
+class AuthorProfile(PublicProfile):
+    followers_count: int = 0
+    following_count: int = 0
+    following: bool = False
 
 
 class SavedInput(BaseModel):
@@ -149,6 +176,9 @@ class Comment(CommentInput):
     route_id: int
     user_id: int
     author_name: str
+    author_username: str = ''
+    author_avatar: str | None = None
+    author_starred: bool = False
     created_at: str
 
 
@@ -172,8 +202,10 @@ def require_admin(db, user_id):
 
 def enforce_route_limit(db, user_id):
     account = public_user(db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone())
-    if account.route_limit is None:
+    if account.role == 'admin':
         return
+    if not account.email_verified:
+        raise HTTPException(403, 'Подтвердите почту, чтобы создавать и копировать маршруты.')
     count = db.execute('SELECT COUNT(*) FROM routes WHERE owner_id=?', (user_id,)).fetchone()[0]
     if count >= account.route_limit:
         raise HTTPException(409, f'Достигнут лимит маршрутов ({account.route_limit}). Удалите маршрут или измените тариф.')
@@ -195,13 +227,16 @@ def write_points(db, route_id, points):
 
 
 def read_route(db, route_id, user_id=None):
-    row = db.execute('SELECT routes.*, users.display_name AS author_name FROM routes JOIN users ON users.id=routes.owner_id WHERE routes.id=?', (route_id,)).fetchone()
+    row = db.execute('SELECT routes.*, users.display_name AS author_name, users.username AS author_username, users.avatar AS author_avatar, users.starred AS author_starred FROM routes JOIN users ON users.id=routes.owner_id WHERE routes.id=?', (route_id,)).fetchone()
     if row is None:
         raise HTTPException(404, 'Маршрут не найден')
     points = db.execute('SELECT name,latitude,longitude,note FROM waypoints WHERE route_id=? ORDER BY position', (route_id,)).fetchall()
     stats = db.execute('SELECT AVG(value) AS rating, COUNT(*) AS rating_count, MAX(CASE WHEN user_id=? THEN value END) AS my_rating FROM ratings WHERE route_id=?', (user_id, route_id)).fetchone()
     saved = db.execute('SELECT planned_date FROM saved_routes WHERE route_id=? AND user_id=?', (route_id, user_id)).fetchone()
+    likes = db.execute('SELECT COUNT(*) AS like_count, MAX(CASE WHEN user_id=? THEN 1 ELSE 0 END) AS my_liked FROM route_likes WHERE route_id=?', (user_id, route_id)).fetchone()
     data = dict(row)
+    data['like_count'] = likes['like_count']
+    data['my_liked'] = bool(likes['my_liked'])
     data['transports'] = json.loads(row['transports'])
     if data['moderation_note'] and data['owner_id'] != user_id:
         reviewer = db.execute('SELECT role FROM users WHERE id=?', (user_id,)).fetchone()
@@ -251,10 +286,14 @@ def initialize(path):
             user_id INTEGER NOT NULL REFERENCES users(id), planned_date TEXT, PRIMARY KEY(route_id,user_id));
         CREATE TABLE IF NOT EXISTS route_comments(id INTEGER PRIMARY KEY AUTOINCREMENT, route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL, photos TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
         CREATE INDEX IF NOT EXISTS comments_route ON route_comments(route_id,id);
+        CREATE TABLE IF NOT EXISTS follows(follower_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, author_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(follower_id,author_id), CHECK(follower_id<>author_id));
+        CREATE INDEX IF NOT EXISTS follows_author ON follows(author_id);
+        CREATE TABLE IF NOT EXISTS route_likes(route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(route_id,user_id));
         CREATE TABLE IF NOT EXISTS ratings(route_id INTEGER NOT NULL REFERENCES routes(id) ON DELETE CASCADE,
             user_id INTEGER NOT NULL REFERENCES users(id), value INTEGER NOT NULL CHECK(value BETWEEN 1 AND 5), PRIMARY KEY(route_id,user_id));
         ''')
         db.execute('BEGIN IMMEDIATE')
+        db.execute('INSERT OR IGNORE INTO users(id,display_name) VALUES(1, ?), (2, ?)', ('Александр', 'Команда TripBuild'))
         initialize_auth(db)
         columns = {row['name'] for row in db.execute('PRAGMA table_info(routes)')}
         for column, definition in {
@@ -267,7 +306,6 @@ def initialize(path):
             db.execute('UPDATE routes SET transports=json_array(transport) WHERE transport IS NOT NULL')
         if 'moderation_status' not in columns:
             db.execute("UPDATE routes SET moderation_status='approved' WHERE status='published'")
-        db.execute('INSERT OR IGNORE INTO users(id,display_name) VALUES(1, ?), (2, ?)', ('Александр', 'Команда TripBuild'))
         if db.execute("INSERT OR IGNORE INTO metadata VALUES('seed-v1')").rowcount:
             seeds = [
                 ('Екатеринбург пешком', 'От городского пруда до современного искусства.', 'city', [('Плотинка',56.838,60.605),('Храм на Крови',56.844,60.609),('Ельцин Центр',56.846,60.590)]),
@@ -358,6 +396,84 @@ def create_app(path: Path = DATABASE):
             rows = db.execute('SELECT id FROM routes WHERE status=? AND (? IS NULL OR category=?) ORDER BY id DESC LIMIT ? OFFSET ?', ('published', category, category, limit, offset)).fetchall()
             return [read_route(db, row['id'], user_id) for row in rows]
 
+    def read_author(db, author_id, viewer_id=None):
+        row = db.execute('SELECT * FROM users WHERE id=?', (author_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, 'Автор не найден')
+        counts = db.execute('SELECT (SELECT COUNT(*) FROM follows WHERE author_id=?) AS followers_count, (SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following_count, EXISTS(SELECT 1 FROM follows WHERE follower_id=? AND author_id=?) AS following',
+                            (author_id, author_id, viewer_id, author_id)).fetchone()
+        return AuthorProfile.model_validate({**public_profile(row).model_dump(), **dict(counts)})
+
+    @app.get('/api/v1/profiles/{author_id}', response_model=AuthorProfile)
+    def author_profile(author_id: int, user_id: int | None = Depends(optional_id)):
+        with connection(path) as db:
+            return read_author(db, author_id, user_id)
+
+    @app.get('/api/v1/profiles/{author_id}/routes', response_model=list[Route])
+    def author_routes(author_id: int, limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), user_id: int | None = Depends(optional_id)):
+        with connection(path) as db:
+            read_author(db, author_id, user_id)
+            rows = db.execute("SELECT id FROM routes WHERE owner_id=? AND status='published' ORDER BY id DESC LIMIT ? OFFSET ?", (author_id, limit, offset)).fetchall()
+            return [read_route(db, row['id'], user_id) for row in rows]
+
+    @app.put('/api/v1/profiles/{author_id}/follow', response_model=AuthorProfile)
+    def follow_author(author_id: int, payload: FollowInput, user_id: int = Depends(required_id)):
+        if author_id == user_id:
+            raise HTTPException(422, 'Нельзя подписаться на себя')
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            read_author(db, author_id, user_id)
+            if payload.following:
+                db.execute('INSERT OR IGNORE INTO follows(follower_id,author_id) VALUES(?,?)', (user_id, author_id))
+            else:
+                db.execute('DELETE FROM follows WHERE follower_id=? AND author_id=?', (user_id, author_id))
+            return read_author(db, author_id, user_id)
+
+    @app.get('/api/v1/feed', response_model=list[Route])
+    def feed(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), user_id: int | None = Depends(optional_id)):
+        with connection(path) as db:
+            rows = db.execute("""SELECT routes.id FROM routes
+                WHERE status='published'
+                ORDER BY EXISTS(SELECT 1 FROM follows WHERE follower_id=? AND author_id=routes.owner_id) DESC,
+                    (SELECT COUNT(*) FROM route_likes WHERE route_id=routes.id) DESC,
+                    COALESCE((SELECT AVG(value) FROM ratings WHERE route_id=routes.id), 0) DESC,
+                    popularity DESC, routes.id DESC LIMIT ? OFFSET ?""", (user_id, limit, offset)).fetchall()
+            return [read_route(db, row['id'], user_id) for row in rows]
+
+    @app.put('/api/v1/routes/{route_id}/like', response_model=Route)
+    def like_route(route_id: int, payload: LikeInput, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            route = accessible(read_route(db, route_id, user_id), user_id)
+            if route.status != 'published':
+                raise HTTPException(422, 'Лайки доступны для опубликованных маршрутов')
+            if payload.liked:
+                db.execute('INSERT OR IGNORE INTO route_likes(route_id,user_id) VALUES(?,?)', (route_id, user_id))
+            else:
+                db.execute('DELETE FROM route_likes WHERE route_id=? AND user_id=?', (route_id, user_id))
+            return read_route(db, route_id, user_id)
+
+    @app.get('/api/v1/admin/users', response_model=list[User])
+    def account_list(limit: int = Query(100, ge=1, le=100), offset: int = Query(0, ge=0), user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            require_admin(db, user_id)
+            rows = db.execute("SELECT * FROM users WHERE email IS NOT NULL AND password_hash IS NOT NULL ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
+            return [public_user(row) for row in rows]
+
+    @app.patch('/api/v1/admin/users/{account_id}', response_model=User)
+    def account_update(account_id: int, payload: AdminUserPatch, user_id: int = Depends(required_id)):
+        with connection(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            require_admin(db, user_id)
+            row = db.execute('SELECT * FROM users WHERE id=? AND email IS NOT NULL AND password_hash IS NOT NULL', (account_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, 'Аккаунт не найден')
+            if payload.email_verified is not None:
+                db.execute('UPDATE users SET email_verified=? WHERE id=?', (int(payload.email_verified), account_id))
+            if payload.starred is not None:
+                db.execute('UPDATE users SET starred=? WHERE id=?', (int(payload.starred), account_id))
+            return public_user(db.execute('SELECT * FROM users WHERE id=?', (account_id,)).fetchone())
+
     @app.get('/api/v1/me/routes', response_model=list[Route])
     def my_routes(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), user_id: int = Depends(required_id)):
         with connection(path) as db:
@@ -383,6 +499,12 @@ def create_app(path: Path = DATABASE):
             db.execute('BEGIN IMMEDIATE')
             accessible(read_route(db, route_id, user_id), user_id)
             if payload.saved:
+                account = public_user(db.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone())
+                already_saved = db.execute('SELECT 1 FROM saved_routes WHERE route_id=? AND user_id=?', (route_id,user_id)).fetchone()
+                if not already_saved and account.role != 'admin' and not account.email_verified:
+                    count = db.execute('SELECT COUNT(*) FROM saved_routes WHERE user_id=?', (user_id,)).fetchone()[0]
+                    if count >= 10:
+                        raise HTTPException(403, 'Подтвердите почту, чтобы сохранить больше 10 маршрутов.')
                 db.execute('INSERT INTO saved_routes(route_id,user_id,planned_date) VALUES(?,?,?) ON CONFLICT(route_id,user_id) DO UPDATE SET planned_date=excluded.planned_date', (route_id, user_id, payload.planned_date.isoformat() if payload.planned_date else None))
             else:
                 db.execute('DELETE FROM saved_routes WHERE route_id=? AND user_id=?', (route_id, user_id))
@@ -485,7 +607,7 @@ def create_app(path: Path = DATABASE):
             return public_user(db.execute('SELECT * FROM users WHERE id=?', (account_id,)).fetchone())
 
     def read_comment(db, comment_id):
-        row = db.execute('SELECT route_comments.*, users.display_name AS author_name FROM route_comments JOIN users ON users.id=route_comments.user_id WHERE route_comments.id=?', (comment_id,)).fetchone()
+        row = db.execute('SELECT route_comments.*, users.display_name AS author_name, users.username AS author_username, users.avatar AS author_avatar, users.starred AS author_starred FROM route_comments JOIN users ON users.id=route_comments.user_id WHERE route_comments.id=?', (comment_id,)).fetchone()
         return Comment.model_validate({**dict(row), 'photos': json.loads(row['photos'])})
 
     @app.get('/api/v1/routes/{route_id}/comments', response_model=list[Comment])

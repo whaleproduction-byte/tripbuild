@@ -1,4 +1,6 @@
-﻿from fastapi.testclient import TestClient
+import sqlite3
+
+from fastapi.testclient import TestClient
 
 from app.main import create_app
 
@@ -8,6 +10,8 @@ CREDENTIALS = {'name': 'Alice', 'email': 'alice@example.com', 'password': 'test-
 def register(client):
     response = client.post('/api/v1/auth/register', json=CREDENTIALS)
     assert response.status_code == 201
+    with sqlite3.connect(client.app.state.database) as db:
+        db.execute('UPDATE users SET email_verified=1 WHERE id=?', (response.json()['id'],))
     return response.json()['id']
 
 

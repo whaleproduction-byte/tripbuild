@@ -21,6 +21,8 @@ def sign_in(client, email):
 def register(client, email, **extra):
     response = client.post('/api/v1/auth/register', json={'name': 'Author', 'email': email, 'password': PASSWORD, **extra})
     assert response.status_code == 201
+    with sqlite3.connect(client.app.state.database) as db:
+        db.execute('UPDATE users SET email_verified=1 WHERE id=?', (response.json()['id'],))
     return response.json()
 
 
