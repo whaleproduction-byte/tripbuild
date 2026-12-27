@@ -52,11 +52,11 @@ def manager_identity(request: Request):
 
 
 def basic(row, manager):
-    return {'request_id': row['request_id'], 'destination': row['destination'], 'brief': row['brief'] if row['manager_id'] in (None, manager.id) else '', 'manager': row['manager'], 'manager_id': row['manager_id'], 'closed': bool(row['closed']), 'updated_at': row['updated_at']}
+    return {'request_id': row['request_id'], 'crm_ref': row['crm_ref'], 'destination': row['destination'], 'brief': row['brief'] if manager.id == -1 or row['manager_id'] in (None, manager.id) else '', 'manager': row['manager'], 'manager_id': row['manager_id'], 'closed': bool(row['closed']), 'updated_at': row['updated_at']}
 
 
 def lookup(db, request_id):
-    row = db.execute('SELECT * FROM tour_threads WHERE request_id=?', (str(request_id),)).fetchone()
+    row = db.execute('SELECT rowid AS crm_ref, * FROM tour_threads WHERE request_id=?', (str(request_id),)).fetchone()
     if row is None:
         raise HTTPException(404, 'Заявка не найдена.')
     return row
@@ -64,21 +64,21 @@ def lookup(db, request_id):
 
 def detail(db, request_id, manager):
     row = lookup(db, request_id)
-    if row['manager_id'] not in (None, manager.id):
+    if manager.id != -1 and row['manager_id'] not in (None, manager.id):
         raise HTTPException(403, 'Заявка назначена другому менеджеру.')
     messages = db.execute('SELECT id,role,content FROM tour_thread_messages WHERE request_id=? ORDER BY id', (str(request_id),)).fetchall()
     return {**basic(row, manager), 'history': json.loads(row['history']), 'messages': [dict(message) for message in messages]}
 
 
 def require_assigned(row, manager):
-    if row['manager_id'] != manager.id:
+    if row['manager_id'] != manager.id and not (manager.id == -1 and row['manager_id'] is not None):
         raise HTTPException(403, 'Заявка не назначена вам.')
 
 
 @router.get('')
 def tours(request: Request, manager: Manager = Depends(manager_identity)):
     with connect(request.app.state.database) as db:
-        rows = db.execute('SELECT * FROM tour_threads ORDER BY closed, updated_at DESC, rowid DESC').fetchall()
+        rows = db.execute('SELECT rowid AS crm_ref, * FROM tour_threads ORDER BY closed, updated_at DESC, rowid DESC').fetchall()
         return [basic(row, manager) for row in rows]
 
 

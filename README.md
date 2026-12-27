@@ -1,4 +1,4 @@
-﻿# TripBuild
+# TripBuild
 
 ## Публикация демо на Railway
 
@@ -147,3 +147,14 @@ $env:TRIPBUILD_TELEGRAM_BOT_TOKEN = [Net.NetworkCredential]::new('', (Read-Host 
 Telegram updates получаются через polling в backend. Менеджер нажимает «Взять в работу», затем отвечает на карточку заявки или на пересланное сообщение клиента. Веб-чат опрашивает API каждые четыре секунды. SQLite сохраняет ответственного, сообщения и курсор Telegram. Для сохранения текущего диалога при перезагрузке используется sessionStorage. В локальном демо доступ к конкретному треду определяется случайным UUID; для публичного размещения потребуется привязка к сессии и защищённый webhook. Не храните токен бота в репозитории. Запуск второго polling-процесса для того же бота создаёт конфликт.
 
 Готовый бриф передаётся автоматически после сбора пожеланий. Enter отправляет сообщение, Shift+Enter добавляет строку. Менеджер получает сообщения с номером заявки, направлением и именем ответственного; кнопка «Завершить заявку» закрывает диалог и сохраняет историю.
+
+## Отдельная CRM организатора
+
+Из frontend выполните npm run build. Запустите два процесса из backend в разных терминалах PowerShell. Задайте одинаковый случайный TRIPBUILD_CRM_SECRET в обоих процессах. Переменные задаются в окружении оболочки.
+
+- CRM. Задайте TRIPBUILD_CRM_DB (отдельный SQLite), TRIPBUILD_TOUR_WEBHOOK и секрет webhook, TRIPBUILD_CRM_USERNAME и TRIPBUILD_CRM_PASSWORD_HASH, настройки Telegram для уведомлений. Запуск: .\.venv\Scripts\python.exe -m uvicorn app.crm:app --host 127.0.0.1 --port 8020 --no-access-log
+- TripBuild. Задайте TRIPBUILD_CRM_URL=http://127.0.0.1:8020, путь TRIPBUILD_FRONTEND_DIR к frontend/dist и TRIPBUILD_DB к другой базе SQLite. Запуск: .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8021 --no-access-log
+
+CRM открывается по http://127.0.0.1:8020/crm. Вход по логину и паролю, сессия хранится на сервере. Хеш создаётся функцией app.auth.password_hash, ввод пароля скрывается через getpass. Установите TRIPBUILD_SERVICE=crm и смонтируйте отдельный том с TRIPBUILD_CRM_DB при размещении. Без TRIPBUILD_CRM_URL работает прежний режим.
+
+Перед переключением перенесите переписку, историю и счётчик AI-вызовов из старой базы. Создайте отдельный вариант workflow n8n с переходом Upsert row(s) → Submitted, чтобы исключить старое Telegram-уведомление. CRM сама отправляет ссылку на входящий чат в Telegram при заданных HTTPS TRIPBUILD_CRM_PUBLIC_ORIGIN, токене бота и ID группы. Проверьте доставку и вход на тестовой заявке перед переключением TRIPBUILD_CRM_URL.

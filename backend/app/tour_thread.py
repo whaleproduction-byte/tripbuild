@@ -80,12 +80,14 @@ def initialize(path):
         ''')
 
 
-def confirmed(path, request_id, brief='', messages=None, reply=''):
+def confirmed(path, request_id, brief='', messages=None, reply='', notify=False):
     history = list(messages or [])
     if reply:
         history.append({'role': 'assistant', 'content': reply})
     with connect(path) as db:
-        db.execute('INSERT OR IGNORE INTO tour_threads(request_id,destination,brief,history,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)', (str(request_id), get_destination(brief), brief, json.dumps(history, ensure_ascii=False)))
+        inserted = db.execute('INSERT OR IGNORE INTO tour_threads(request_id,destination,brief,history,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)', (str(request_id), get_destination(brief), brief, json.dumps(history, ensure_ascii=False)))
+        if notify and inserted.rowcount:
+            db.execute('INSERT INTO crm_notifications(request_id) VALUES(?)', (str(request_id),))
 
 
 def settings():
@@ -255,7 +257,7 @@ async def send_thread(request_id: UUID, payload: ThreadInput, request: Request):
             raise HTTPException(409, 'Дождитесь подключения менеджера.')
         card_id = row['card_id']
         text = customer_message(request_id, row['destination'], row['manager'], payload.content)
-    if card_id is None:
+    if card_id is None or getattr(request.app.state, 'crm_only', False):
         with connect(path) as db:
             db.execute('INSERT INTO tour_thread_messages(request_id,role,content) VALUES(?,?,?)', (str(request_id), 'user', payload.content))
         return thread_data(path, request_id)

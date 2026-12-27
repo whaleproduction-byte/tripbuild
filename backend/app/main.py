@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, StringConstr
 from .routing import router as routing_router
 from .tour_chat import router as tour_chat_router
 from .manager import router as manager_router
+from .crm_gateway import crm_gateway
 from .tour_thread import router as tour_thread_router, initialize as initialize_tour_threads, poll as poll_tour_threads, settings as tour_thread_settings
 from .auth import router as auth_router, initialize_auth, optional_id, required_id, public_user, public_profile, User, PublicProfile
 
@@ -335,6 +336,7 @@ def initialize(path):
 
 
 def create_app(path: Path = DATABASE):
+    crm_url = os.getenv('TRIPBUILD_CRM_URL')
     public_domain = os.getenv('RAILWAY_PUBLIC_DOMAIN')
     public_origin = os.getenv('TRIPBUILD_PUBLIC_ORIGIN') or (f'https://{public_domain}' if public_domain else None)
     frontend_dir = os.getenv('TRIPBUILD_FRONTEND_DIR')
@@ -344,8 +346,9 @@ def create_app(path: Path = DATABASE):
     @asynccontextmanager
     async def lifespan(app):
         initialize(path)
-        initialize_tour_threads(path)
-        task = asyncio.create_task(poll_tour_threads(path)) if tour_thread_settings() else None
+        if not crm_url:
+            initialize_tour_threads(path)
+        task = asyncio.create_task(poll_tour_threads(path)) if not crm_url and tour_thread_settings() else None
         try:
             yield
         finally:
@@ -358,9 +361,12 @@ def create_app(path: Path = DATABASE):
     app.include_router(auth_router)
     app.include_router(routing_router)
     app.state.tour_requests = deque()
-    app.include_router(tour_chat_router)
-    app.include_router(tour_thread_router)
-    app.include_router(manager_router)
+    if crm_url:
+        app.include_router(crm_gateway(crm_url, os.getenv('TRIPBUILD_CRM_SECRET', '')))
+    else:
+        app.include_router(tour_chat_router)
+        app.include_router(tour_thread_router)
+        app.include_router(manager_router)
 
     @app.middleware('http')
     async def verify_origin(request: Request, call_next):
@@ -646,11 +652,12 @@ def create_app(path: Path = DATABASE):
             owned(db, read_route(db, route_id, user_id), user_id)
             db.execute('DELETE FROM routes WHERE id=?', (route_id,))
 
-    if frontend_dir:
+    if frontend_dir and not crm_url:
         @app.get('/manager', include_in_schema=False)
         @app.get('/manager/', include_in_schema=False)
         def manager_frontend():
             return FileResponse(Path(frontend_dir) / 'index.html')
+    if frontend_dir:
         app.mount('/', StaticFiles(directory=frontend_dir, html=True), name='frontend')
     return app
 

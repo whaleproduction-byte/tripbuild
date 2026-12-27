@@ -3,26 +3,73 @@ import './manager.css';
 import { currentSeason, seasonLogo } from './SeasonalIntro';
 
 type Telegram = { initData: string; ready: () => void; expand: () => void };
-type Tour = { request_id: string; destination: string; brief: string; manager: string | null; manager_id: number | null; closed: boolean; updated_at?: string };
+type Tour = { request_id: string; crm_ref: number; destination: string; brief: string; manager: string | null; manager_id: number | null; closed: boolean; updated_at?: string };
 type Detail = Tour & { history: { role: 'user' | 'assistant'; content: string }[]; messages: { id: number; role: 'user' | 'manager'; content: string }[] };
 type Filter = 'new' | 'active' | 'closed';
 const filters: { key: Filter; label: string }[] = [{key:'new',label:'Новые'}, {key:'active',label:'В работе'}, {key:'closed',label:'Завершённые'}];
 const getTelegram = () => (window as Window & { Telegram?: { WebApp?: Telegram } }).Telegram?.WebApp;
 const status = (tour: Tour): Filter => tour.closed ? 'closed' : tour.manager ? 'active' : 'new';
 async function api<T>(path = '', method = 'GET', body?: object): Promise<T> {
-  const initData = getTelegram()?.initData;
+  const initData = location.pathname.replace(/\/$/, '') === '/crm' ? undefined : getTelegram()?.initData;
   const headers: Record<string,string> = {};
   if (initData) headers.Authorization = 'tma ' + initData;
   if (body) headers['Content-Type'] = 'application/json';
   const response = await fetch('/api/v1/manager/tours' + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) throw new Error('Войдите как администратор TripBuild или откройте приложение из Telegram.');
+    if (response.status === 401 || response.status === 403) throw new Error(location.pathname.replace(/\/$/, '') === '/crm' ? 'Сессия истекла. Обновите страницу и войдите в CRM.' : 'Откройте панель из Telegram с аккаунта менеджера.');
     const data = await response.json().catch(() => null);
     throw new Error(typeof data?.detail === 'string' ? data.detail : 'Не удалось выполнить запрос. Попробуйте ещё раз.');
   }
   return response.status === 204 ? undefined as T : response.json();
 }
-export default function ManagerApp() {
+export default function ManagerApp({ standalone = false }: { standalone?: boolean }) {
+  const [signedIn, setSignedIn] = useState(!standalone);
+  const [checking, setChecking] = useState(standalone);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!standalone) return;
+    fetch('/api/v1/crm/auth/me').then(response => setSignedIn(response.ok))
+      .catch(() => setError('CRM временно недоступна.')).finally(() => setChecking(false));
+  }, [standalone]);
+
+  async function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    setError(''); setBusy(true);
+    try {
+      const response = await fetch('/api/v1/crm/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: form.get('username'), password: form.get('password') }),
+      });
+      if (!response.ok) throw new Error((await response.json()).detail || 'Не удалось войти.');
+      setSignedIn(true);
+    } catch (reason) { setError((reason as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function logout() {
+    try {
+      const response = await fetch('/api/v1/crm/auth/logout', { method: 'POST' });
+      if (!response.ok) throw new Error('Не удалось выйти.');
+      setSignedIn(false);
+    } catch { setError('Не удалось завершить сеанс. Повторите попытку.'); }
+  }
+
+  if (checking) return <main className="manager-app"><p role="status">Проверяем вход…</p></main>;
+  if (!signedIn) return <main className="manager-app crm-login">
+    <form className="auth-form" onSubmit={login}>
+      <h1>Вход в TripBuild CRM</h1>
+      <label>Логин<input name="username" required autoComplete="username"/></label>
+      <label>Пароль<input name="password" type="password" required autoComplete="current-password"/></label>
+      {error && <p className="manager-error" role="alert">{error}</p>}
+      <button className="primary" disabled={busy}>{busy ? 'Входим…' : 'Войти'}</button>
+    </form>
+  </main>;
+  return <ManagerWorkspace standalone={standalone} onLogout={logout} sessionError={error}/>;
+}
+
+function ManagerWorkspace({ standalone, onLogout, sessionError }: { standalone: boolean; onLogout: () => void; sessionError: string }) {
   const [sdkReady, setSdkReady] = useState(false);
   const [tours, setTours] = useState<Tour[]>([]);
   const [filter, setFilter] = useState<Filter>('new');
@@ -37,7 +84,9 @@ export default function ManagerApp() {
   const bottom = useRef<HTMLDivElement>(null);
   const active = useRef('');
   const locked = useRef(false);
+  const initialChat = useRef(standalone ? new URLSearchParams(location.search).get('chat') : null);
   useEffect(() => {
+    if (standalone) { setSdkReady(true); return; }
     const finish = () => {
       getTelegram()?.ready();
       getTelegram()?.expand();
@@ -51,7 +100,7 @@ export default function ManagerApp() {
     document.head.append(script);
     const timeout = setTimeout(finish, 3500);
     return () => { clearTimeout(timeout); script.onload = null; script.onerror = null; };
-  }, []);
+  }, [standalone]);
   useEffect(() => {
     if (!sdkReady) return;
     let valid = true;
@@ -59,7 +108,15 @@ export default function ManagerApp() {
     async function poll() {
       try {
         const data = await api<Tour[]>();
-        if (valid) { setTours(data); setError(''); }
+        if (valid) {
+          setTours(data); setError('');
+          if (initialChat.current) {
+            const target = data.find(tour => String(tour.crm_ref) === initialChat.current);
+            initialChat.current = null;
+            if (target) { select(target); setFilter(status(target)); }
+            else setError('Чат по ссылке не найден.');
+          }
+        }
       } catch (reason) { if (valid) setError((reason as Error).message); }
       finally { if (valid) { setLoading(false); timer = setTimeout(poll, 4000); } }
     }
@@ -103,7 +160,8 @@ export default function ManagerApp() {
   function send(event: FormEvent) { event.preventDefault(); if (draft.trim() && detail?.manager && !detail.closed) void act('message'); }
   const visible = tours.filter(tour => status(tour) === filter);
   return <main className="manager-app">
-    <header className="manager-header"><div className="manager-brand"><img src={seasonLogo(currentSeason())} alt=""/><span>TripBuild</span></div><div><h1>Заявки на туры</h1><p>Рабочее место организатора</p></div><a href="/">На сайт</a></header>
+    <header className="manager-header"><div className="manager-brand"><img src={seasonLogo(currentSeason())} alt=""/><span>TripBuild</span></div><div><h1>Заявки на туры</h1><p>Рабочее место организатора</p></div>{standalone ? <button className="secondary" onClick={onLogout}>Выйти</button> : <a href="/">На сайт</a>}</header>
+    {sessionError && <p className="manager-error" role="alert">{sessionError}</p>}
     <div className={'manager-workspace ' + (mobileThread ? 'show-thread' : '')}>
       <aside className="manager-inbox">
         <h2>Входящие</h2>

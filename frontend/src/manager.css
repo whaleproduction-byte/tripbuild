@@ -103,4 +103,4 @@ main.manager-app {
   .manager-history { padding: 12px; }
   .manager-message { max-width: 92%; }
   .manager-composer button { padding-inline: 9px; }
-}
+}.crm-login { justify-content:center; align-items:center; } .crm-login .auth-form { width:min(100%, 400px); padding:24px; border:1px solid var(--glass-line); border-radius:20px; background:var(--glass-surface); }

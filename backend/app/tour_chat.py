@@ -78,5 +78,7 @@ async def chat(payload: TourRequest, request: Request):
     if result.submitted and (not payload.submit or not result.ready):
         raise HTTPException(502, 'Некорректный статус заявки.')
     if result.submitted:
-        confirmed(request.app.state.database, payload.request_id, result.brief, [message.model_dump() for message in payload.messages], result.reply)
+        confirmed(request.app.state.database, payload.request_id, result.brief,
+                  [message.model_dump() for message in payload.messages], result.reply,
+                  notify=getattr(request.app.state, 'crm_only', False))
     return result

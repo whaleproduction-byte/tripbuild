@@ -4,4 +4,5 @@ import ManagerApp from './ManagerApp';
 import './styles.css';
 import './map-polish.css';
 
-createRoot(document.getElementById('root')!).render(window.location.pathname.replace(/\/$/, '') === '/manager' ? <ManagerApp /> : <App />);
+const path = window.location.pathname.replace(/\/$/, '');
+createRoot(document.getElementById('root')!).render(path === '/manager' || path === '/crm' ? <ManagerApp standalone={path === '/crm'}/> : <App />);
